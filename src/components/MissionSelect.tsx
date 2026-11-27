@@ -1,0 +1,122 @@
+import { MISSIONS } from '../game/missions';
+import type { MissionId, SaveDataV2 } from '../types/game';
+
+interface MissionSelectProps {
+  save: SaveDataV2;
+  onSelectMission: (id: MissionId) => void;
+  onBack: () => void;
+}
+
+const MISSION_IDS: MissionId[] = [1, 2, 3, 4];
+
+export function MissionSelect({ save, onSelectMission, onBack }: MissionSelectProps) {
+  return (
+    <div className="fixed inset-0 z-20 flex flex-col items-center justify-center bg-black/55 p-5 backdrop-blur-xs">
+      <div className="w-full max-w-4xl">
+        <div className="mb-6 flex items-center justify-between">
+          <div>
+            <h2
+              className="font-mono text-2xl font-black tracking-wider"
+              style={{ color: 'var(--accent-primary)' }}
+            >
+              SELECT MISSION
+            </h2>
+            <p className="text-xs text-[var(--text-muted)]">
+              4 drives through Nexus City — learn strategy right from the driver&apos;s seat
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onBack}
+            className="cursor-pointer rounded-xl border px-4 py-2 font-mono text-xs font-bold transition hover:bg-white/10"
+            style={{
+              backgroundColor: 'var(--bg-panel)',
+              borderColor: 'var(--border-glow)',
+              color: 'var(--text-main)',
+            }}
+          >
+            ← BACK
+          </button>
+        </div>
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          {MISSION_IDS.map((id) => {
+            const m = MISSIONS[id];
+            const prog = save.missions[id];
+            const unlocked = id <= save.unlockedMission || prog.completed;
+
+            return (
+              <button
+                key={id}
+                type="button"
+                disabled={!unlocked}
+                onClick={() => onSelectMission(id)}
+                className="group relative flex cursor-pointer flex-col justify-between rounded-2xl border p-5 text-left shadow-xl backdrop-blur-md transition hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-45"
+                style={{
+                  backgroundColor: 'var(--bg-panel)',
+                  borderColor: prog.completed
+                    ? 'var(--accent-ok)'
+                    : unlocked
+                      ? 'var(--border-glow)'
+                      : 'rgba(255,255,255,0.1)',
+                }}
+              >
+                <div>
+                  <div className="flex items-center justify-between">
+                    <span
+                      className="rounded-md px-2 py-0.5 font-mono text-xs font-bold"
+                      style={{
+                        backgroundColor: unlocked ? 'var(--accent-primary)' : 'rgba(255,255,255,0.1)',
+                        color: unlocked ? 'var(--btn-text)' : 'var(--text-muted)',
+                      }}
+                    >
+                      MISSION {m.code}
+                    </span>
+                    <div className="flex gap-1 text-base">
+                      {[1, 2, 3].map((s) => (
+                        <span
+                          key={s}
+                          style={{
+                            color: s <= prog.stars ? 'var(--accent-warn)' : 'rgba(255,255,255,0.18)',
+                          }}
+                        >
+                          ★
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+
+                  <h3 className="mt-3 font-mono text-lg font-black text-[var(--text-main)]">
+                    {m.title}
+                  </h3>
+                  <p className="mt-1 text-xs leading-relaxed text-[var(--text-muted)]">
+                    {m.subtitle}
+                  </p>
+                </div>
+
+                <div className="mt-4 flex items-center justify-between border-t border-white/10 pt-3">
+                  <span
+                    className="rounded border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider"
+                    style={{
+                      borderColor: 'var(--accent-secondary)',
+                      color: 'var(--accent-secondary)',
+                    }}
+                  >
+                    {m.conceptTag}
+                  </span>
+                  <span className="font-mono text-xs font-bold text-[var(--text-main)]">
+                    {prog.bestTimeSec !== null
+                      ? `Best: ${prog.bestTimeSec.toFixed(1)}s`
+                      : unlocked
+                        ? 'Drive →'
+                        : '🔒 Locked'}
+                  </span>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}

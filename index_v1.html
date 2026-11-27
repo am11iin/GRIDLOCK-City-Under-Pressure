@@ -1,0 +1,2790 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>GRIDLOCK: CITY UNDER PRESSURE</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Rajdhani:wght@400;500;600;700&display=swap');
+
+  :root {
+    --neon-cyan: #00f5ff;
+    --neon-orange: #ff6b35;
+    --neon-green: #39ff14;
+    --neon-pink: #ff0080;
+    --neon-yellow: #ffe600;
+    --dark-bg: #050a14;
+    --panel-bg: rgba(0,20,40,0.85);
+    --road-color: #1a2a3a;
+    --road-line: #334455;
+    --building-1: #0d1f33;
+    --building-2: #0a1829;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'Rajdhani', sans-serif;
+    background: var(--dark-bg);
+    color: #c0d8f0;
+    overflow: hidden;
+    height: 100vh;
+    width: 100vw;
+  }
+
+  /* ═══════════════════════════════════════
+     SCREENS
+  ═══════════════════════════════════════ */
+  .screen {
+    position: absolute;
+    inset: 0;
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+  }
+  .screen.active { display: flex; }
+
+  /* ═══════════════════════════════════════
+     TITLE SCREEN
+  ═══════════════════════════════════════ */
+  #titleScreen {
+    background: radial-gradient(ellipse at center, #061830 0%, #020810 70%);
+    overflow: hidden;
+  }
+
+  .city-bg {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+  }
+
+  .skyline {
+    position: absolute;
+    bottom: 25%;
+    left: 0;
+    right: 0;
+    height: 60%;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    gap: 4px;
+    padding: 0 20px;
+    z-index: 1;
+  }
+
+  .building {
+    background: linear-gradient(to top, #0a1829, #0d2040);
+    border: 1px solid rgba(0,245,255,0.1);
+    position: relative;
+    animation: buildingPulse 3s ease-in-out infinite;
+  }
+
+  .building::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background: repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent 8px,
+      rgba(0,245,255,0.03) 8px,
+      rgba(0,245,255,0.03) 9px
+    );
+  }
+
+  .building .windows {
+    position: absolute;
+    inset: 4px;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 3px;
+  }
+
+  .window-light {
+    background: rgba(255,230,0,0.6);
+    border-radius: 1px;
+    animation: windowFlicker linear infinite;
+  }
+
+  @keyframes windowFlicker {
+    0%, 95%, 100% { opacity: 1; }
+    96% { opacity: 0.2; }
+    97% { opacity: 1; }
+    98% { opacity: 0.4; }
+  }
+
+  @keyframes buildingPulse {
+    0%, 100% { box-shadow: 0 0 10px rgba(0,245,255,0.05); }
+    50% { box-shadow: 0 0 20px rgba(0,245,255,0.15); }
+  }
+
+  .road-grid {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    height: 25%;
+    z-index: 2;
+    background:
+      linear-gradient(90deg, transparent 48%, rgba(255,230,0,0.4) 49%, rgba(255,230,0,0.4) 51%, transparent 52%) 0 0 / 120px 100%,
+      linear-gradient(0deg, transparent 48%, rgba(255,230,0,0.4) 49%, rgba(255,230,0,0.4) 51%, transparent 52%) 0 0 / 100% 60px,
+      #0a1520;
+  }
+
+  .title-content {
+    position: relative;
+    z-index: 10;
+    text-align: center;
+    padding: 20px;
+    margin-bottom: 25%;
+  }
+
+  .game-logo {
+    font-family: 'Orbitron', monospace;
+    font-size: clamp(2rem, 6vw, 5rem);
+    font-weight: 900;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    color: var(--neon-cyan);
+    text-shadow:
+      0 0 20px var(--neon-cyan),
+      0 0 40px rgba(0,245,255,0.5),
+      0 0 80px rgba(0,245,255,0.3);
+    animation: logoGlow 2s ease-in-out infinite;
+    margin-bottom: 8px;
+  }
+
+  @keyframes logoGlow {
+    0%, 100% { text-shadow: 0 0 20px var(--neon-cyan), 0 0 40px rgba(0,245,255,0.5); }
+    50% { text-shadow: 0 0 30px var(--neon-cyan), 0 0 60px rgba(0,245,255,0.7), 0 0 100px rgba(0,245,255,0.4); }
+  }
+
+  .game-subtitle {
+    font-family: 'Orbitron', monospace;
+    font-size: clamp(0.8rem, 2vw, 1.3rem);
+    color: var(--neon-orange);
+    letter-spacing: 0.5em;
+    text-transform: uppercase;
+    margin-bottom: 30px;
+    text-shadow: 0 0 15px var(--neon-orange);
+  }
+
+  .tagline {
+    font-size: 1.1rem;
+    color: rgba(192, 216, 240, 0.7);
+    margin-bottom: 50px;
+    font-style: italic;
+    letter-spacing: 0.05em;
+  }
+
+  .btn-group {
+    display: flex;
+    flex-direction: column;
+    gap: 15px;
+    align-items: center;
+  }
+
+  .btn {
+    padding: 14px 50px;
+    font-family: 'Orbitron', monospace;
+    font-size: 1rem;
+    font-weight: 700;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    border: none;
+    cursor: pointer;
+    transition: all 0.2s;
+    clip-path: polygon(10px 0%, 100% 0%, calc(100% - 10px) 100%, 0% 100%);
+    position: relative;
+    overflow: hidden;
+  }
+
+  .btn::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(90deg, transparent, rgba(255,255,255,0.1), transparent);
+    transform: translateX(-100%);
+    transition: transform 0.4s;
+  }
+
+  .btn:hover::before { transform: translateX(100%); }
+
+  .btn-primary {
+    background: linear-gradient(135deg, var(--neon-cyan), #0088aa);
+    color: #000;
+    box-shadow: 0 0 25px rgba(0,245,255,0.5);
+  }
+  .btn-primary:hover {
+    box-shadow: 0 0 40px rgba(0,245,255,0.8);
+    transform: scale(1.05);
+  }
+
+  .btn-secondary {
+    background: transparent;
+    color: var(--neon-orange);
+    border: 2px solid var(--neon-orange);
+    clip-path: none;
+    box-shadow: 0 0 15px rgba(255,107,53,0.3);
+  }
+  .btn-secondary:hover {
+    background: rgba(255,107,53,0.15);
+    box-shadow: 0 0 25px rgba(255,107,53,0.6);
+  }
+
+  .moving-cars {
+    position: absolute;
+    bottom: 25%;
+    left: 0;
+    right: 0;
+    height: 40px;
+    pointer-events: none;
+    z-index: 3;
+  }
+
+  .car {
+    position: absolute;
+    width: 30px;
+    height: 14px;
+    border-radius: 3px;
+    animation: driveCar linear infinite;
+  }
+
+  .car::after {
+    content: '';
+    position: absolute;
+    right: -6px;
+    top: 2px;
+    width: 8px;
+    height: 10px;
+    background: inherit;
+    border-radius: 2px;
+  }
+
+  @keyframes driveCar {
+    from { left: -60px; }
+    to { left: calc(100vw + 60px); }
+  }
+
+  /* ═══════════════════════════════════════
+     MISSION SELECT SCREEN
+  ═══════════════════════════════════════ */
+  #missionScreen {
+    background: radial-gradient(ellipse at top, #061830 0%, #020810 70%);
+    overflow-y: auto;
+    padding: 40px 20px;
+  }
+
+  .screen-title {
+    font-family: 'Orbitron', monospace;
+    font-size: 1.8rem;
+    color: var(--neon-cyan);
+    text-shadow: 0 0 20px var(--neon-cyan);
+    margin-bottom: 10px;
+    letter-spacing: 0.2em;
+    text-align: center;
+  }
+
+  .screen-sub {
+    color: rgba(192,216,240,0.6);
+    text-align: center;
+    margin-bottom: 40px;
+    font-size: 1rem;
+  }
+
+  .missions-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 20px;
+    max-width: 1100px;
+    width: 100%;
+  }
+
+  .mission-card {
+    background: var(--panel-bg);
+    border: 1px solid rgba(0,245,255,0.2);
+    border-radius: 4px;
+    padding: 25px;
+    cursor: pointer;
+    transition: all 0.3s;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .mission-card::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0;
+    width: 4px; height: 100%;
+    background: var(--neon-cyan);
+    transition: width 0.3s;
+  }
+
+  .mission-card:hover::before { width: 8px; }
+
+  .mission-card:hover {
+    border-color: var(--neon-cyan);
+    box-shadow: 0 0 30px rgba(0,245,255,0.2);
+    transform: translateY(-3px);
+  }
+
+  .mission-card.locked {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  .mission-card.locked::before { background: #444; }
+
+  .mission-card.completed::before { background: var(--neon-green); }
+
+  .mission-num {
+    font-family: 'Orbitron', monospace;
+    font-size: 2.5rem;
+    font-weight: 900;
+    color: rgba(0,245,255,0.3);
+    position: absolute;
+    top: 10px; right: 15px;
+    line-height: 1;
+  }
+
+  .mission-title {
+    font-family: 'Orbitron', monospace;
+    font-size: 0.9rem;
+    color: var(--neon-cyan);
+    margin-bottom: 8px;
+    letter-spacing: 0.1em;
+  }
+
+  .mission-desc {
+    font-size: 0.9rem;
+    color: rgba(192,216,240,0.8);
+    line-height: 1.6;
+    margin-bottom: 15px;
+  }
+
+  .concept-tag {
+    display: inline-block;
+    padding: 4px 10px;
+    border: 1px solid var(--neon-orange);
+    color: var(--neon-orange);
+    font-size: 0.75rem;
+    letter-spacing: 0.1em;
+    border-radius: 2px;
+  }
+
+  .stars {
+    display: flex;
+    gap: 4px;
+    margin-top: 10px;
+  }
+
+  .star {
+    font-size: 1.1rem;
+    color: rgba(255,230,0,0.3);
+  }
+  .star.filled { color: var(--neon-yellow); }
+
+  /* ═══════════════════════════════════════
+     GAME SCREEN
+  ═══════════════════════════════════════ */
+  #gameScreen {
+    display: none;
+    flex-direction: row;
+    background: #05101e;
+  }
+
+  #gameScreen.active { display: flex; }
+
+  /* Sidebar */
+  .sidebar {
+    width: 280px;
+    min-width: 280px;
+    background: var(--panel-bg);
+    border-right: 1px solid rgba(0,245,255,0.15);
+    display: flex;
+    flex-direction: column;
+    padding: 15px;
+    gap: 12px;
+    overflow-y: auto;
+    z-index: 10;
+  }
+
+  .mission-header {
+    border-bottom: 1px solid rgba(0,245,255,0.2);
+    padding-bottom: 10px;
+  }
+
+  .mission-label {
+    font-family: 'Orbitron', monospace;
+    font-size: 0.65rem;
+    color: rgba(0,245,255,0.5);
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+  }
+
+  .mission-name {
+    font-family: 'Orbitron', monospace;
+    font-size: 0.95rem;
+    color: var(--neon-cyan);
+    margin-top: 4px;
+  }
+
+  .info-panel {
+    background: rgba(0,0,0,0.3);
+    border: 1px solid rgba(0,245,255,0.1);
+    border-radius: 3px;
+    padding: 12px;
+  }
+
+  .info-panel h3 {
+    font-family: 'Orbitron', monospace;
+    font-size: 0.7rem;
+    color: var(--neon-orange);
+    letter-spacing: 0.15em;
+    margin-bottom: 8px;
+    text-transform: uppercase;
+  }
+
+  .info-panel p {
+    font-size: 0.85rem;
+    line-height: 1.6;
+    color: rgba(192,216,240,0.85);
+  }
+
+  .stat-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 6px 0;
+    border-bottom: 1px solid rgba(255,255,255,0.05);
+    font-size: 0.85rem;
+  }
+
+  .stat-label { color: rgba(192,216,240,0.6); }
+
+  .stat-value {
+    font-family: 'Orbitron', monospace;
+    font-size: 0.8rem;
+    color: var(--neon-cyan);
+  }
+
+  .stat-value.warning { color: var(--neon-orange); }
+  .stat-value.danger { color: var(--neon-pink); }
+  .stat-value.good { color: var(--neon-green); }
+
+  .route-info {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .route-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 6px 10px;
+    border-radius: 3px;
+    border: 1px solid transparent;
+    cursor: pointer;
+    transition: all 0.2s;
+    font-size: 0.82rem;
+  }
+
+  .route-item:hover { border-color: rgba(0,245,255,0.3); background: rgba(0,245,255,0.05); }
+  .route-item.selected { border-color: var(--neon-cyan); background: rgba(0,245,255,0.1); }
+
+  .route-dot {
+    width: 10px; height: 10px;
+    border-radius: 50%;
+    display: inline-block;
+    margin-right: 6px;
+  }
+
+  .route-time {
+    font-family: 'Orbitron', monospace;
+    font-size: 0.75rem;
+  }
+
+  .btn-sm {
+    padding: 8px 16px;
+    font-family: 'Orbitron', monospace;
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    border: none;
+    cursor: pointer;
+    transition: all 0.2s;
+    clip-path: polygon(6px 0%, 100% 0%, calc(100% - 6px) 100%, 0% 100%);
+    width: 100%;
+  }
+
+  .btn-sm-primary {
+    background: linear-gradient(135deg, var(--neon-cyan), #007a99);
+    color: #000;
+    box-shadow: 0 0 15px rgba(0,245,255,0.3);
+  }
+  .btn-sm-primary:hover { box-shadow: 0 0 25px rgba(0,245,255,0.6); }
+
+  .btn-sm-danger {
+    background: linear-gradient(135deg, var(--neon-pink), #990055);
+    color: #fff;
+  }
+
+  .btn-sm-warning {
+    background: linear-gradient(135deg, var(--neon-orange), #993d1a);
+    color: #000;
+  }
+
+  .btn-sm-success {
+    background: linear-gradient(135deg, var(--neon-green), #228800);
+    color: #000;
+  }
+
+  .btn-sm-back {
+    background: transparent;
+    border: 1px solid rgba(192,216,240,0.3);
+    color: rgba(192,216,240,0.6);
+    clip-path: none;
+    font-size: 0.7rem;
+    padding: 6px 12px;
+  }
+
+  /* Main canvas area */
+  .game-main {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+  }
+
+  .game-topbar {
+    height: 44px;
+    background: rgba(0,10,20,0.9);
+    border-bottom: 1px solid rgba(0,245,255,0.1);
+    display: flex;
+    align-items: center;
+    padding: 0 15px;
+    gap: 20px;
+    font-family: 'Orbitron', monospace;
+    font-size: 0.72rem;
+    letter-spacing: 0.08em;
+  }
+
+  .topbar-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: rgba(192,216,240,0.7);
+  }
+
+  .topbar-value {
+    color: var(--neon-cyan);
+    font-weight: 700;
+  }
+
+  .topbar-sep {
+    width: 1px;
+    height: 20px;
+    background: rgba(0,245,255,0.2);
+  }
+
+  .game-canvas-wrap {
+    flex: 1;
+    position: relative;
+    overflow: hidden;
+  }
+
+  #cityCanvas {
+    position: absolute;
+    top: 0; left: 0;
+    cursor: grab;
+  }
+
+  #cityCanvas:active { cursor: grabbing; }
+
+  /* HUD overlay */
+  .hud-overlay {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+
+  .hud-corners::before,
+  .hud-corners::after {
+    content: '';
+    position: absolute;
+    width: 30px; height: 30px;
+    border-color: rgba(0,245,255,0.4);
+    border-style: solid;
+  }
+
+  .hud-corners::before {
+    top: 10px; left: 10px;
+    border-width: 2px 0 0 2px;
+  }
+
+  .hud-corners::after {
+    bottom: 10px; right: 10px;
+    border-width: 0 2px 2px 0;
+  }
+
+  /* Controls hint */
+  .controls-hint {
+    position: absolute;
+    bottom: 10px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    background: rgba(0,0,0,0.6);
+    border: 1px solid rgba(0,245,255,0.1);
+    padding: 6px 15px;
+    border-radius: 20px;
+    font-size: 0.72rem;
+    color: rgba(192,216,240,0.5);
+  }
+
+  .key-hint {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px; height: 22px;
+    border: 1px solid rgba(0,245,255,0.3);
+    border-radius: 3px;
+    font-family: 'Orbitron', monospace;
+    font-size: 0.6rem;
+    color: var(--neon-cyan);
+    background: rgba(0,245,255,0.05);
+  }
+
+  /* ═══════════════════════════════════════
+     THEORY POPUP
+  ═══════════════════════════════════════ */
+  .modal-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.85);
+    z-index: 100;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    display: none;
+  }
+
+  .modal-overlay.active { display: flex; }
+
+  .modal-box {
+    background: linear-gradient(135deg, #060f1e, #0a1a2e);
+    border: 1px solid rgba(0,245,255,0.3);
+    border-radius: 4px;
+    padding: 30px;
+    max-width: 600px;
+    width: 100%;
+    box-shadow: 0 0 60px rgba(0,245,255,0.2);
+    position: relative;
+    animation: modalIn 0.3s ease-out;
+  }
+
+  @keyframes modalIn {
+    from { transform: scale(0.9) translateY(20px); opacity: 0; }
+    to { transform: scale(1) translateY(0); opacity: 1; }
+  }
+
+  .modal-box h2 {
+    font-family: 'Orbitron', monospace;
+    color: var(--neon-cyan);
+    margin-bottom: 8px;
+    font-size: 1.1rem;
+    letter-spacing: 0.1em;
+  }
+
+  .modal-concept {
+    display: inline-block;
+    padding: 4px 12px;
+    border: 1px solid var(--neon-orange);
+    color: var(--neon-orange);
+    font-size: 0.8rem;
+    letter-spacing: 0.1em;
+    margin-bottom: 20px;
+    border-radius: 2px;
+  }
+
+  .modal-box p {
+    color: rgba(192,216,240,0.85);
+    line-height: 1.8;
+    margin-bottom: 12px;
+    font-size: 0.95rem;
+  }
+
+  .modal-box .highlight {
+    color: var(--neon-yellow);
+    font-weight: 600;
+  }
+
+  .modal-actions {
+    display: flex;
+    gap: 10px;
+    margin-top: 20px;
+    justify-content: flex-end;
+  }
+
+  /* ═══════════════════════════════════════
+     PREDICTION PANEL
+  ═══════════════════════════════════════ */
+  .prediction-panel {
+    background: rgba(0,0,0,0.5);
+    border: 1px solid rgba(255,230,0,0.3);
+    border-radius: 3px;
+    padding: 12px;
+  }
+
+  .prediction-panel h3 {
+    font-family: 'Orbitron', monospace;
+    font-size: 0.7rem;
+    color: var(--neon-yellow);
+    letter-spacing: 0.15em;
+    margin-bottom: 10px;
+  }
+
+  .prediction-panel p {
+    font-size: 0.82rem;
+    color: rgba(192,216,240,0.8);
+    margin-bottom: 10px;
+    line-height: 1.5;
+  }
+
+  .prediction-choices {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .prediction-btn {
+    padding: 8px 10px;
+    background: rgba(255,255,255,0.03);
+    border: 1px solid rgba(255,255,255,0.1);
+    color: rgba(192,216,240,0.85);
+    font-size: 0.8rem;
+    text-align: left;
+    cursor: pointer;
+    border-radius: 2px;
+    transition: all 0.2s;
+    font-family: 'Rajdhani', sans-serif;
+  }
+
+  .prediction-btn:hover {
+    border-color: var(--neon-yellow);
+    background: rgba(255,230,0,0.08);
+    color: var(--neon-yellow);
+  }
+
+  /* ═══════════════════════════════════════
+     RESULTS SCREEN
+  ═══════════════════════════════════════ */
+  #resultsScreen {
+    background: radial-gradient(ellipse at center, #061830 0%, #020810 70%);
+  }
+
+  .results-box {
+    background: var(--panel-bg);
+    border: 1px solid rgba(0,245,255,0.3);
+    border-radius: 4px;
+    padding: 40px;
+    max-width: 600px;
+    width: 90%;
+    text-align: center;
+    box-shadow: 0 0 60px rgba(0,245,255,0.15);
+    animation: modalIn 0.5s ease-out;
+  }
+
+  .results-icon {
+    font-size: 4rem;
+    margin-bottom: 15px;
+    animation: bounce 1s ease-in-out 3;
+  }
+
+  @keyframes bounce {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-15px); }
+  }
+
+  .results-title {
+    font-family: 'Orbitron', monospace;
+    font-size: 1.5rem;
+    color: var(--neon-cyan);
+    margin-bottom: 10px;
+  }
+
+  .results-concept {
+    color: var(--neon-orange);
+    font-size: 1rem;
+    margin-bottom: 25px;
+    letter-spacing: 0.05em;
+  }
+
+  .score-display {
+    font-family: 'Orbitron', monospace;
+    font-size: 3rem;
+    font-weight: 900;
+    color: var(--neon-yellow);
+    text-shadow: 0 0 20px var(--neon-yellow);
+    margin-bottom: 10px;
+  }
+
+  .score-label {
+    color: rgba(192,216,240,0.5);
+    font-size: 0.85rem;
+    margin-bottom: 25px;
+  }
+
+  .results-breakdown {
+    display: flex;
+    gap: 20px;
+    justify-content: center;
+    margin-bottom: 30px;
+    flex-wrap: wrap;
+  }
+
+  .breakdown-item {
+    text-align: center;
+  }
+
+  .breakdown-num {
+    font-family: 'Orbitron', monospace;
+    font-size: 1.3rem;
+    color: var(--neon-cyan);
+  }
+
+  .breakdown-label {
+    font-size: 0.75rem;
+    color: rgba(192,216,240,0.5);
+  }
+
+  .insight-box {
+    background: rgba(0,0,0,0.3);
+    border: 1px solid rgba(0,245,255,0.15);
+    border-radius: 3px;
+    padding: 15px;
+    margin-bottom: 25px;
+    text-align: left;
+  }
+
+  .insight-box h4 {
+    font-family: 'Orbitron', monospace;
+    font-size: 0.7rem;
+    color: var(--neon-orange);
+    letter-spacing: 0.15em;
+    margin-bottom: 8px;
+  }
+
+  .insight-box p {
+    font-size: 0.88rem;
+    line-height: 1.6;
+    color: rgba(192,216,240,0.85);
+  }
+
+  /* ═══════════════════════════════════════
+     TRAFFIC METER
+  ═══════════════════════════════════════ */
+  .traffic-meter {
+    background: rgba(0,0,0,0.3);
+    border: 1px solid rgba(0,245,255,0.1);
+    border-radius: 3px;
+    padding: 10px;
+  }
+
+  .traffic-meter h3 {
+    font-family: 'Orbitron', monospace;
+    font-size: 0.65rem;
+    color: rgba(0,245,255,0.6);
+    margin-bottom: 8px;
+    letter-spacing: 0.15em;
+  }
+
+  .meter-bar-wrap {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 5px;
+  }
+
+  .meter-label {
+    font-size: 0.75rem;
+    color: rgba(192,216,240,0.6);
+    width: 60px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .meter-bar {
+    flex: 1;
+    height: 8px;
+    background: rgba(255,255,255,0.05);
+    border-radius: 4px;
+    overflow: hidden;
+  }
+
+  .meter-fill {
+    height: 100%;
+    border-radius: 4px;
+    transition: width 0.5s ease;
+  }
+
+  .meter-num {
+    font-family: 'Orbitron', monospace;
+    font-size: 0.65rem;
+    width: 25px;
+    text-align: right;
+    color: rgba(192,216,240,0.7);
+  }
+
+  /* ═══════════════════════════════════════
+     TOAST NOTIFICATION
+  ═══════════════════════════════════════ */
+  .toast {
+    position: fixed;
+    top: 60px;
+    right: 20px;
+    background: rgba(0,20,40,0.95);
+    border: 1px solid var(--neon-cyan);
+    border-radius: 4px;
+    padding: 12px 20px;
+    font-family: 'Orbitron', monospace;
+    font-size: 0.8rem;
+    color: var(--neon-cyan);
+    box-shadow: 0 0 20px rgba(0,245,255,0.3);
+    z-index: 1000;
+    animation: toastIn 0.3s ease-out;
+    max-width: 300px;
+  }
+
+  @keyframes toastIn {
+    from { transform: translateX(100%); opacity: 0; }
+    to { transform: translateX(0); opacity: 1; }
+  }
+
+  /* ═══════════════════════════════════════
+     SCROLL BARS
+  ═══════════════════════════════════════ */
+  ::-webkit-scrollbar { width: 4px; }
+  ::-webkit-scrollbar-track { background: rgba(0,0,0,0.3); }
+  ::-webkit-scrollbar-thumb { background: rgba(0,245,255,0.3); border-radius: 2px; }
+
+  /* ═══════════════════════════════════════
+     PHASE BADGE
+  ═══════════════════════════════════════ */
+  .phase-badge {
+    position: absolute;
+    top: 10px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(0,0,0,0.8);
+    border: 1px solid var(--neon-orange);
+    color: var(--neon-orange);
+    font-family: 'Orbitron', monospace;
+    font-size: 0.75rem;
+    padding: 5px 20px;
+    letter-spacing: 0.15em;
+    border-radius: 20px;
+    z-index: 20;
+    pointer-events: none;
+  }
+
+  /* Equilibrium flash */
+  @keyframes equilibriumFlash {
+    0% { opacity: 0; transform: scale(0.8); }
+    20% { opacity: 1; transform: scale(1.1); }
+    80% { opacity: 1; transform: scale(1); }
+    100% { opacity: 0; transform: scale(0.9); }
+  }
+
+  .eq-flash {
+    position: absolute;
+    top: 50%; left: 50%;
+    transform: translate(-50%, -50%);
+    background: rgba(57,255,20,0.15);
+    border: 2px solid var(--neon-green);
+    color: var(--neon-green);
+    font-family: 'Orbitron', monospace;
+    font-size: 1.2rem;
+    padding: 15px 40px;
+    text-align: center;
+    text-shadow: 0 0 20px var(--neon-green);
+    box-shadow: 0 0 40px rgba(57,255,20,0.4);
+    border-radius: 4px;
+    pointer-events: none;
+    animation: equilibriumFlash 2.5s ease-out forwards;
+    z-index: 50;
+  }
+
+  /* Score indicator floating */
+  @keyframes scoreFloat {
+    from { transform: translateY(0); opacity: 1; }
+    to { transform: translateY(-40px); opacity: 0; }
+  }
+
+  .score-float {
+    position: absolute;
+    font-family: 'Orbitron', monospace;
+    font-size: 1.1rem;
+    font-weight: 700;
+    pointer-events: none;
+    animation: scoreFloat 1.2s ease-out forwards;
+    z-index: 60;
+  }
+
+  /* Tooltip */
+  .tooltip {
+    position: absolute;
+    background: rgba(0,15,30,0.95);
+    border: 1px solid rgba(0,245,255,0.3);
+    border-radius: 3px;
+    padding: 8px 12px;
+    font-size: 0.78rem;
+    color: rgba(192,216,240,0.9);
+    pointer-events: none;
+    z-index: 80;
+    max-width: 200px;
+    line-height: 1.5;
+    display: none;
+  }
+
+  .progress-bar-outer {
+    height: 4px;
+    background: rgba(255,255,255,0.05);
+    border-radius: 2px;
+    overflow: hidden;
+    margin-top: 4px;
+  }
+
+  .progress-bar-inner {
+    height: 100%;
+    background: linear-gradient(90deg, var(--neon-cyan), #0088aa);
+    border-radius: 2px;
+    transition: width 0.3s ease;
+  }
+
+  .mission-progress {
+    font-size: 0.72rem;
+    color: rgba(192,216,240,0.5);
+    margin-top: 2px;
+  }
+
+  /* Toll controls */
+  .toll-control {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 0;
+  }
+
+  .toll-label {
+    font-size: 0.8rem;
+    color: rgba(192,216,240,0.7);
+    flex: 1;
+  }
+
+  .toll-value {
+    font-family: 'Orbitron', monospace;
+    font-size: 0.75rem;
+    color: var(--neon-yellow);
+    width: 30px;
+    text-align: right;
+  }
+
+  .toll-btn {
+    width: 22px; height: 22px;
+    background: rgba(255,255,255,0.05);
+    border: 1px solid rgba(255,255,255,0.15);
+    color: rgba(192,216,240,0.8);
+    cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 0.9rem;
+    transition: all 0.15s;
+    border-radius: 2px;
+  }
+
+  .toll-btn:hover {
+    border-color: var(--neon-yellow);
+    color: var(--neon-yellow);
+    background: rgba(255,230,0,0.1);
+  }
+</style>
+</head>
+<body>
+
+<!-- ═══════════════════════════════════════════════════════════
+     TITLE SCREEN
+════════════════════════════════════════════════════════════ -->
+<div id="titleScreen" class="screen active">
+  <div class="city-bg">
+    <div class="skyline" id="skyline"></div>
+    <div class="road-grid"></div>
+    <div class="moving-cars" id="movingCars"></div>
+  </div>
+
+  <div class="title-content">
+    <div class="game-logo">GRIDLOCK</div>
+    <div class="game-subtitle">City Under Pressure</div>
+    <div class="tagline">"Individual reason, collective chaos — can you find the balance?"</div>
+
+    <div class="btn-group">
+      <button class="btn btn-primary" onclick="showMissions()">▶ PLAY</button>
+      <button class="btn btn-secondary" onclick="showTheoryGuide()">📚 THEORY GUIDE</button>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════════════
+     MISSION SELECT SCREEN
+════════════════════════════════════════════════════════════ -->
+<div id="missionScreen" class="screen">
+  <div class="screen-title">— SELECT MISSION —</div>
+  <div class="screen-sub">Complete missions in order to unlock new game theory concepts</div>
+
+  <div class="missions-grid">
+    <div class="mission-card" id="card-1" onclick="startMission(1)">
+      <div class="mission-num">01</div>
+      <div class="mission-title">THE BEST ROUTE</div>
+      <div class="mission-desc">
+        Drivers choose routes to reach their destination. Watch as the city reaches a stable state where no driver benefits from switching alone.
+      </div>
+      <div class="concept-tag">Nash Equilibrium</div>
+      <div class="stars" id="stars-1">
+        <span class="star">★</span><span class="star">★</span><span class="star">★</span>
+      </div>
+    </div>
+
+    <div class="mission-card locked" id="card-2" onclick="startMission(2)">
+      <div class="mission-num">02</div>
+      <div class="mission-title">THE NEW SHORTCUT</div>
+      <div class="mission-desc">
+        A new road opens! Predict its effect before the simulation. Surprisingly, adding more roads can make everyone worse off.
+      </div>
+      <div class="concept-tag">Braess's Paradox</div>
+      <div class="stars" id="stars-2">
+        <span class="star">★</span><span class="star">★</span><span class="star">★</span>
+      </div>
+    </div>
+
+    <div class="mission-card locked" id="card-3" onclick="startMission(3)">
+      <div class="mission-num">03</div>
+      <div class="mission-title">SAVE THE CITY</div>
+      <div class="mission-desc">
+        Use tolls and traffic controls to reduce total travel time. The optimal collective solution requires coordination — not selfishness.
+      </div>
+      <div class="concept-tag">Social Optimum vs Nash</div>
+      <div class="stars" id="stars-3">
+        <span class="star">★</span><span class="star">★</span><span class="star">★</span>
+      </div>
+    </div>
+
+    <div class="mission-card locked" id="card-4" onclick="startMission(4)">
+      <div class="mission-num">04</div>
+      <div class="mission-title">FINAL CHALLENGE</div>
+      <div class="mission-desc">
+        A new city network, no explanations. Apply everything you've learned to predict outcomes and design the optimal strategy.
+      </div>
+      <div class="concept-tag">Transfer & Mastery</div>
+      <div class="stars" id="stars-4">
+        <span class="star">★</span><span class="star">★</span><span class="star">★</span>
+      </div>
+    </div>
+  </div>
+
+  <div style="margin-top:30px;">
+    <button class="btn btn-secondary" onclick="showScreen('titleScreen')">← BACK</button>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════════════
+     GAME SCREEN
+════════════════════════════════════════════════════════════ -->
+<div id="gameScreen" class="screen">
+  <div class="sidebar" id="sidebar">
+    <div class="mission-header">
+      <div class="mission-label">MISSION <span id="missionNum">01</span></div>
+      <div class="mission-name" id="missionNameLabel">THE BEST ROUTE</div>
+    </div>
+
+    <div class="info-panel" id="missionBriefPanel">
+      <h3>📋 BRIEFING</h3>
+      <p id="missionBrief">Loading...</p>
+    </div>
+
+    <!-- Phase indicator -->
+    <div class="info-panel" id="phasePanel">
+      <h3>⚡ PHASE</h3>
+      <p id="phaseText">Setup</p>
+      <div class="progress-bar-outer">
+        <div class="progress-bar-inner" id="phaseProgress" style="width:30%"></div>
+      </div>
+      <div class="mission-progress" id="phaseSubText"></div>
+    </div>
+
+    <!-- Prediction (shown when needed) -->
+    <div class="prediction-panel" id="predictionPanel" style="display:none">
+      <h3>🔮 PREDICT THE OUTCOME</h3>
+      <p id="predictionQuestion">What do you think will happen?</p>
+      <div class="prediction-choices" id="predictionChoices"></div>
+    </div>
+
+    <!-- Route selector -->
+    <div class="info-panel" id="routePanel">
+      <h3>🗺 ROUTES</h3>
+      <div class="route-info" id="routeList"></div>
+    </div>
+
+    <!-- Traffic meter -->
+    <div class="traffic-meter" id="trafficMeter">
+      <h3>📊 TRAFFIC LOAD</h3>
+      <div id="meterBars"></div>
+    </div>
+
+    <!-- Stats -->
+    <div class="info-panel">
+      <h3>📈 STATISTICS</h3>
+      <div class="stat-row">
+        <span class="stat-label">Avg Travel Time</span>
+        <span class="stat-value" id="statAvg">--</span>
+      </div>
+      <div class="stat-row">
+        <span class="stat-label">Total Drivers</span>
+        <span class="stat-value" id="statDrivers">--</span>
+      </div>
+      <div class="stat-row">
+        <span class="stat-label">Nash Eq. Time</span>
+        <span class="stat-value" id="statNash">--</span>
+      </div>
+      <div class="stat-row">
+        <span class="stat-label">Social Opt. Time</span>
+        <span class="stat-value" id="statOpt">--</span>
+      </div>
+      <div class="stat-row">
+        <span class="stat-label">Score</span>
+        <span class="stat-value" id="statScore">0</span>
+      </div>
+    </div>
+
+    <!-- Toll controls (mission 3) -->
+    <div class="info-panel" id="tollPanel" style="display:none">
+      <h3>🛣 TOLL CONTROLS</h3>
+      <div id="tollControls"></div>
+      <div style="margin-top:8px; font-size:0.75rem; color:rgba(192,216,240,0.5);">
+        Tolls redirect traffic — aim for social optimum!
+      </div>
+    </div>
+
+    <!-- Action buttons -->
+    <div style="display:flex; flex-direction:column; gap:8px;">
+      <button class="btn-sm btn-sm-primary" id="btnSimulate" onclick="runSimulation()">▶ RUN SIMULATION</button>
+      <button class="btn-sm btn-sm-warning" id="btnReset" onclick="resetMission()">↺ RESET</button>
+      <button class="btn-sm btn-sm-success" id="btnNext" onclick="nextMission()" style="display:none">NEXT MISSION →</button>
+      <button class="btn-sm btn-sm-back" onclick="exitToMenu()">← MENU</button>
+    </div>
+  </div>
+
+  <div class="game-main">
+    <div class="game-topbar">
+      <div class="topbar-item">
+        GRIDLOCK <span style="color:rgba(192,216,240,0.3); margin:0 5px;">|</span>
+        <span class="topbar-value" id="topMission">M01</span>
+      </div>
+      <div class="topbar-sep"></div>
+      <div class="topbar-item">
+        TIME: <span class="topbar-value" id="topTime">0s</span>
+      </div>
+      <div class="topbar-sep"></div>
+      <div class="topbar-item">
+        SCORE: <span class="topbar-value" id="topScore">0</span>
+      </div>
+      <div class="topbar-sep"></div>
+      <div class="topbar-item" id="equilibriumStatus">
+        STATUS: <span class="topbar-value" style="color:var(--neon-orange)">RUNNING</span>
+      </div>
+    </div>
+
+    <div class="game-canvas-wrap">
+      <canvas id="cityCanvas"></canvas>
+      <div class="hud-overlay">
+        <div class="hud-corners"></div>
+      </div>
+      <div class="controls-hint">
+        <span class="key-hint">Q</span>/<span class="key-hint">←</span>
+        <span>Pan Left</span>
+        <span class="key-hint">D</span>/<span class="key-hint">→</span>
+        <span>Pan Right</span>
+        <span class="key-hint">Z</span>/<span class="key-hint">↑</span>
+        <span>Pan Up</span>
+        <span class="key-hint">S</span>/<span class="key-hint">↓</span>
+        <span>Pan Down</span>
+        <span class="key-hint">+/-</span>
+        <span>Zoom</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════════════
+     RESULTS SCREEN
+════════════════════════════════════════════════════════════ -->
+<div id="resultsScreen" class="screen">
+  <div class="results-box">
+    <div class="results-icon" id="resultsIcon">🏆</div>
+    <div class="results-title" id="resultsTitle">MISSION COMPLETE!</div>
+    <div class="results-concept" id="resultsConcept">Nash Equilibrium Reached</div>
+    <div class="score-display" id="resultsScore">850</div>
+    <div class="score-label">POINTS EARNED</div>
+
+    <div class="results-breakdown">
+      <div class="breakdown-item">
+        <div class="breakdown-num" id="brkPrediction">+200</div>
+        <div class="breakdown-label">Prediction</div>
+      </div>
+      <div class="breakdown-item">
+        <div class="breakdown-num" id="brkEfficiency">+400</div>
+        <div class="breakdown-label">Efficiency</div>
+      </div>
+      <div class="breakdown-item">
+        <div class="breakdown-num" id="brkSpeed">+250</div>
+        <div class="breakdown-label">Speed</div>
+      </div>
+    </div>
+
+    <div class="insight-box">
+      <h4>💡 CONCEPT LEARNED</h4>
+      <p id="resultsInsight">At Nash Equilibrium, no individual driver can improve their travel time by switching routes. This is a stable state — but it's not necessarily the best outcome for everyone!</p>
+    </div>
+
+    <div style="display:flex; gap:12px; justify-content:center; flex-wrap:wrap;">
+      <button class="btn btn-primary" id="resultsNextBtn" onclick="goResultsNext()">NEXT MISSION →</button>
+      <button class="btn btn-secondary" onclick="showMissions()">MISSION SELECT</button>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════════════
+     THEORY GUIDE MODAL
+════════════════════════════════════════════════════════════ -->
+<div class="modal-overlay" id="theoryModal">
+  <div class="modal-box">
+    <h2>📖 GAME THEORY CONCEPTS</h2>
+    <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:20px; margin-top:10px;">
+      <span class="concept-tag" onclick="showConcept(0)" style="cursor:pointer">Nash Equilibrium</span>
+      <span class="concept-tag" onclick="showConcept(1)" style="cursor:pointer">Braess's Paradox</span>
+      <span class="concept-tag" onclick="showConcept(2)" style="cursor:pointer">Social Optimum</span>
+      <span class="concept-tag" onclick="showConcept(3)" style="cursor:pointer">Strategic Interaction</span>
+    </div>
+    <div id="conceptContent"></div>
+    <div class="modal-actions">
+      <button class="btn btn-secondary" onclick="closeModal('theoryModal')">CLOSE</button>
+    </div>
+  </div>
+</div>
+
+<!-- Mission info modal -->
+<div class="modal-overlay" id="missionModal">
+  <div class="modal-box">
+    <h2 id="modalMissionTitle">Mission 1</h2>
+    <div class="modal-concept" id="modalConcept">Nash Equilibrium</div>
+    <p id="modalMissionDesc"></p>
+    <p id="modalMissionGoal"></p>
+    <div class="modal-actions">
+      <button class="btn btn-secondary" onclick="closeModal('missionModal')">← BACK</button>
+      <button class="btn btn-primary" onclick="closeMissionModalAndStart()">LET'S GO! →</button>
+    </div>
+  </div>
+</div>
+
+<div class="tooltip" id="tooltip"></div>
+
+<script>
+// ═══════════════════════════════════════════════════════════════════
+//  GRIDLOCK: CITY UNDER PRESSURE
+//  Complete Game Engine
+// ═══════════════════════════════════════════════════════════════════
+
+// ── Global State ────────────────────────────────────────────────────
+const G = {
+  currentMission: 1,
+  completedMissions: [],
+  scores: { 1: 0, 2: 0, 3: 0, 4: 0 },
+  predictionAnswer: null,
+  missionPhase: 'setup',  // setup | predict | simulate | result
+  simRunning: false,
+  simIteration: 0,
+  simTimer: null,
+  score: 0,
+  totalScore: 0,
+  newRoadUnlocked: false,
+  tollValues: {},
+  viewOffset: { x: 0, y: 0 },
+  viewZoom: 1,
+  dragging: false,
+  dragStart: { x: 0, y: 0 },
+  keys: {},
+  animFrame: null,
+  vehicles: [],
+  particles: [],
+  elapsedSec: 0,
+};
+
+// ── Mission Definitions ──────────────────────────────────────────────
+const MISSIONS = {
+  1: {
+    name: "THE BEST ROUTE",
+    concept: "Nash Equilibrium",
+    brief: "You manage traffic in Nexus City. 100 drivers need to get from START to END. Watch how they distribute across routes and discover the Nash Equilibrium!",
+    prediction: {
+      question: "Before simulating: which route do you think will carry MORE traffic?",
+      choices: ["Route A (highway)", "Route B (city center)", "They'll split 50/50"],
+      correct: 2,
+      explanation: "At Nash Equilibrium, drivers distribute until no one gains by switching — often close to 50/50 when routes have equal fixed costs!"
+    },
+    network: 'braess_base',
+    totalDrivers: 100,
+    insight: "Nash Equilibrium: each driver chose the fastest route given everyone else's choices. No driver could reduce their time by switching alone — a stable but not necessarily optimal state.",
+    goal: "Run the simulation and observe how drivers reach equilibrium.",
+    successCriteria: 'any'
+  },
+  2: {
+    name: "THE NEW SHORTCUT",
+    concept: "Braess's Paradox",
+    brief: "A new express link has been built! Before simulating, predict its effect on travel times. The result might surprise you...",
+    prediction: {
+      question: "Adding the new shortcut road will...",
+      choices: ["Decrease average travel time ✓", "Have NO effect on travel time", "Actually INCREASE average travel time! 😱"],
+      correct: 2,
+      explanation: "Braess's Paradox: in certain networks, adding a new road increases equilibrium travel time for EVERYONE. The 'selfish' shortcut hurts the collective!"
+    },
+    network: 'braess_full',
+    totalDrivers: 100,
+    insight: "Braess's Paradox: adding the shortcut led all drivers to take the same path through it, causing congestion. Everyone ends up SLOWER than before. This counterintuitive result shows why individual rationality ≠ collective welfare.",
+    goal: "Predict the effect of the new road, then simulate to verify.",
+    successCriteria: 'any'
+  },
+  3: {
+    name: "SAVE THE CITY",
+    concept: "Social Optimum",
+    brief: "You're the city mayor! Use TOLL controls to redirect traffic from Nash Equilibrium toward the Social Optimum. Make every driver slightly better off as a collective!",
+    prediction: null,
+    network: 'braess_base',
+    totalDrivers: 100,
+    insight: "Social Optimum: by imposing a toll on the most congested route, you can guide selfish drivers toward the collective best outcome. The gap between Nash and Social Optimum is called the 'Price of Anarchy'.",
+    goal: "Set tolls to achieve average travel time ≤ 55 minutes.",
+    successCriteria: 'toll_optimum'
+  },
+  4: {
+    name: "FINAL CHALLENGE",
+    concept: "Transfer & Mastery",
+    brief: "New city — no hints! Apply everything you've learned. Predict the equilibrium, identify the paradox, and optimize traffic. This is your final test!",
+    prediction: {
+      question: "On this new network, closing the central bridge will...",
+      choices: ["Worsen travel time for everyone", "Improve travel time for everyone", "Have no measurable effect"],
+      correct: 1,
+      explanation: "Correct! Removing the bridge (like removing Braess's shortcut) can improve equilibrium — this is the inverse of the paradox you learned in Mission 2!"
+    },
+    network: 'final',
+    totalDrivers: 150,
+    insight: "You've mastered all four concepts: strategic interaction, Nash Equilibrium, Braess's Paradox, and Social Optimum. Individual rationality often clashes with collective welfare — this is the central tension of Game Theory!",
+    goal: "Complete all three objectives: predict, simulate, and optimize.",
+    successCriteria: 'any'
+  }
+};
+
+// ── Network Definitions ──────────────────────────────────────────────
+// Each node: {id, x, y, label}
+// Each edge: {from, to, baseCost, congestionFactor, capacity, toll:0}
+
+function getNetwork(type, canvasW, canvasH) {
+  const cx = canvasW / 2, cy = canvasH / 2;
+
+  if (type === 'braess_base') {
+    return {
+      nodes: [
+        { id: 'S', x: cx - 280, y: cy, label: 'START', color: '#39ff14' },
+        { id: 'A', x: cx - 80, y: cy - 130, label: 'NODE A', color: '#00f5ff' },
+        { id: 'B', x: cx - 80, y: cy + 130, label: 'NODE B', color: '#00f5ff' },
+        { id: 'E', x: cx + 160, y: cy, label: 'END', color: '#ff0080' },
+      ],
+      edges: [
+        { id: 'SA', from: 'S', to: 'A', baseCost: 10, congestionFactor: 0.1, capacity: 100, toll: 0, label: 'Highway A' },
+        { id: 'SB', from: 'S', to: 'B', baseCost: 50, congestionFactor: 0, capacity: 100, toll: 0, label: 'City Road B' },
+        { id: 'AE', from: 'A', to: 'E', baseCost: 50, congestionFactor: 0, capacity: 100, toll: 0, label: 'City Road C' },
+        { id: 'BE', from: 'B', to: 'E', baseCost: 10, congestionFactor: 0.1, capacity: 100, toll: 0, label: 'Highway D' },
+      ],
+      routes: [
+        { id: 'R1', path: ['S','A','E'], label: 'Route A', color: '#00f5ff' },
+        { id: 'R2', path: ['S','B','E'], label: 'Route B', color: '#ff6b35' },
+      ]
+    };
+  }
+
+  if (type === 'braess_full') {
+    return {
+      nodes: [
+        { id: 'S', x: cx - 280, y: cy, label: 'START', color: '#39ff14' },
+        { id: 'A', x: cx - 80, y: cy - 130, label: 'NODE A', color: '#00f5ff' },
+        { id: 'B', x: cx - 80, y: cy + 130, label: 'NODE B', color: '#00f5ff' },
+        { id: 'E', x: cx + 160, y: cy, label: 'END', color: '#ff0080' },
+      ],
+      edges: [
+        { id: 'SA', from: 'S', to: 'A', baseCost: 10, congestionFactor: 0.1, capacity: 100, toll: 0, label: 'Highway A' },
+        { id: 'SB', from: 'S', to: 'B', baseCost: 50, congestionFactor: 0, capacity: 100, toll: 0, label: 'City Road B' },
+        { id: 'AE', from: 'A', to: 'E', baseCost: 50, congestionFactor: 0, capacity: 100, toll: 0, label: 'City Road C' },
+        { id: 'BE', from: 'B', to: 'E', baseCost: 10, congestionFactor: 0.1, capacity: 100, toll: 0, label: 'Highway D' },
+        { id: 'AB', from: 'A', to: 'B', baseCost: 0, congestionFactor: 0.001, capacity: 100, toll: 0, label: '★ NEW SHORTCUT', isNew: true },
+      ],
+      routes: [
+        { id: 'R1', path: ['S','A','E'], label: 'Route A (old)', color: '#00f5ff' },
+        { id: 'R2', path: ['S','B','E'], label: 'Route B (old)', color: '#ff6b35' },
+        { id: 'R3', path: ['S','A','B','E'], label: 'Route C (shortcut)', color: '#ffe600' },
+      ]
+    };
+  }
+
+  if (type === 'final') {
+    return {
+      nodes: [
+        { id: 'S', x: cx - 310, y: cy, label: 'WEST GATE', color: '#39ff14' },
+        { id: 'A', x: cx - 110, y: cy - 150, label: 'NORTH HUB', color: '#00f5ff' },
+        { id: 'B', x: cx - 110, y: cy + 150, label: 'SOUTH HUB', color: '#00f5ff' },
+        { id: 'C', x: cx + 90, y: cy - 150, label: 'EAST NORTH', color: '#00f5ff' },
+        { id: 'D', x: cx + 90, y: cy + 150, label: 'EAST SOUTH', color: '#00f5ff' },
+        { id: 'E', x: cx + 290, y: cy, label: 'EAST GATE', color: '#ff0080' },
+      ],
+      edges: [
+        { id: 'SA', from: 'S', to: 'A', baseCost: 15, congestionFactor: 0.08, capacity: 150, toll: 0, label: 'North Freeway' },
+        { id: 'SB', from: 'S', to: 'B', baseCost: 15, congestionFactor: 0.08, capacity: 150, toll: 0, label: 'South Freeway' },
+        { id: 'AC', from: 'A', to: 'C', baseCost: 40, congestionFactor: 0, capacity: 150, toll: 0, label: 'North Avenue' },
+        { id: 'BD', from: 'B', to: 'D', baseCost: 40, congestionFactor: 0, capacity: 150, toll: 0, label: 'South Avenue' },
+        { id: 'CE', from: 'C', to: 'E', baseCost: 15, congestionFactor: 0.08, capacity: 150, toll: 0, label: 'East North Fwy' },
+        { id: 'DE', from: 'D', to: 'E', baseCost: 15, congestionFactor: 0.08, capacity: 150, toll: 0, label: 'East South Fwy' },
+        { id: 'BC', from: 'B', to: 'C', baseCost: 1, congestionFactor: 0.001, capacity: 150, toll: 0, label: '★ CENTRAL BRIDGE', isNew: true },
+      ],
+      routes: [
+        { id: 'R1', path: ['S','A','C','E'], label: 'Route North', color: '#00f5ff' },
+        { id: 'R2', path: ['S','B','D','E'], label: 'Route South', color: '#ff6b35' },
+        { id: 'R3', path: ['S','B','C','E'], label: 'Route Bridge', color: '#ffe600' },
+        { id: 'R4', path: ['S','A','C','E'], label: 'Route North+', color: '#ff0080' },
+      ]
+    };
+  }
+}
+
+// ── Traffic Simulation Engine ────────────────────────────────────────
+function computeRouteCost(route, flows, network) {
+  let total = 0;
+  for (let i = 0; i < route.path.length - 1; i++) {
+    const from = route.path[i], to = route.path[i+1];
+    const edge = network.edges.find(e =>
+      (e.from === from && e.to === to) || (e.to === from && e.from === to)
+    );
+    if (edge) {
+      const flow = flows[edge.id] || 0;
+      total += edge.baseCost + edge.congestionFactor * flow + (edge.toll || 0);
+    }
+  }
+  return total;
+}
+
+function computeEdgeFlows(driverDist, network) {
+  const flows = {};
+  network.edges.forEach(e => { flows[e.id] = 0; });
+
+  network.routes.forEach((route, ri) => {
+    const count = driverDist[ri] || 0;
+    for (let i = 0; i < route.path.length - 1; i++) {
+      const from = route.path[i], to = route.path[i+1];
+      const edge = network.edges.find(e =>
+        (e.from === from && e.to === to) || (e.to === from && e.from === to)
+      );
+      if (edge) flows[edge.id] = (flows[edge.id] || 0) + count;
+    }
+  });
+  return flows;
+}
+
+function findNashEquilibrium(network, totalDrivers) {
+  let dist = network.routes.map(() => Math.floor(totalDrivers / network.routes.length));
+  dist[0] += totalDrivers - dist.reduce((a,b) => a+b, 0);
+
+  for (let iter = 0; iter < 500; iter++) {
+    const flows = computeEdgeFlows(dist, network);
+    const costs = network.routes.map(r => computeRouteCost(r, flows, network));
+    const minCost = Math.min(...costs);
+    let moved = false;
+
+    for (let i = 0; i < network.routes.length; i++) {
+      if (costs[i] > minCost + 0.5 && dist[i] > 0) {
+        const j = costs.indexOf(minCost);
+        const shift = Math.max(1, Math.floor(dist[i] * 0.1));
+        dist[i] -= shift;
+        dist[j] += shift;
+        moved = true;
+        break;
+      }
+    }
+    if (!moved) break;
+  }
+  return dist;
+}
+
+function findSocialOptimum(network, totalDrivers) {
+  let bestDist = null, bestTotal = Infinity;
+  const step = Math.max(1, Math.floor(totalDrivers / 20));
+  const R = network.routes.length;
+
+  function search(remaining, partial) {
+    if (partial.length === R - 1) {
+      const full = [...partial, remaining];
+      const flows = computeEdgeFlows(full, network);
+      const totalCost = network.routes.reduce((acc, r, i) =>
+        acc + full[i] * computeRouteCost(r, flows, network), 0);
+      if (totalCost < bestTotal) { bestTotal = totalCost; bestDist = full.slice(); }
+      return;
+    }
+    for (let d = 0; d <= remaining; d += step) search(remaining - d, [...partial, d]);
+  }
+  search(totalDrivers, []);
+  return { dist: bestDist, totalCost: bestTotal };
+}
+
+// ── Current Game State ────────────────────────────────────────────────
+let currentNetwork = null;
+let currentMissionData = null;
+let driverDistribution = [];
+let simStep = 0;
+let simNashDist = null;
+let simSocialOpt = null;
+let playerScore = 0;
+let playerPrediction = null;
+let tollApplied = false;
+let bridgeClosed = false;
+let missionCompleted = false;
+
+// ── Canvas & Rendering ────────────────────────────────────────────────
+let canvas, ctx;
+let cameraX = 0, cameraY = 0, cameraZoom = 1;
+let isDragging = false, dragStartX, dragStartY, camStartX, camStartY;
+let animFrame;
+let vehicles = [];
+let particles = [];
+
+function initCanvas() {
+  canvas = document.getElementById('cityCanvas');
+  ctx = canvas.getContext('2d');
+  resizeCanvas();
+  window.addEventListener('resize', resizeCanvas);
+  setupCanvasEvents();
+  startRenderLoop();
+}
+
+function resizeCanvas() {
+  const wrap = canvas.parentElement;
+  canvas.width = wrap.clientWidth;
+  canvas.height = wrap.clientHeight;
+  if (currentNetwork) spawnVehicles();
+}
+
+// Camera
+function worldToScreen(x, y) {
+  return {
+    x: (x + cameraX) * cameraZoom + canvas.width / 2,
+    y: (y + cameraY) * cameraZoom + canvas.height / 2
+  };
+}
+
+function screenToWorld(sx, sy) {
+  return {
+    x: (sx - canvas.width / 2) / cameraZoom - cameraX,
+    y: (sy - canvas.height / 2) / cameraZoom - cameraY
+  };
+}
+
+function setupCanvasEvents() {
+  canvas.addEventListener('mousedown', e => {
+    isDragging = true;
+    dragStartX = e.clientX;
+    dragStartY = e.clientY;
+    camStartX = cameraX;
+    camStartY = cameraY;
+    canvas.style.cursor = 'grabbing';
+  });
+
+  window.addEventListener('mousemove', e => {
+    if (!isDragging) return;
+    const dx = (e.clientX - dragStartX) / cameraZoom;
+    const dy = (e.clientY - dragStartY) / cameraZoom;
+    cameraX = camStartX + dx;
+    cameraY = camStartY + dy;
+  });
+
+  window.addEventListener('mouseup', () => {
+    isDragging = false;
+    canvas.style.cursor = 'grab';
+  });
+
+  canvas.addEventListener('wheel', e => {
+    e.preventDefault();
+    const factor = e.deltaY > 0 ? 0.9 : 1.1;
+    cameraZoom = Math.max(0.4, Math.min(3, cameraZoom * factor));
+  }, { passive: false });
+
+  // Touch support
+  let lastTouchDist = null;
+  canvas.addEventListener('touchstart', e => {
+    if (e.touches.length === 1) {
+      isDragging = true;
+      dragStartX = e.touches[0].clientX;
+      dragStartY = e.touches[0].clientY;
+      camStartX = cameraX; camStartY = cameraY;
+    }
+  });
+  canvas.addEventListener('touchmove', e => {
+    e.preventDefault();
+    if (e.touches.length === 1 && isDragging) {
+      const dx = (e.touches[0].clientX - dragStartX) / cameraZoom;
+      const dy = (e.touches[0].clientY - dragStartY) / cameraZoom;
+      cameraX = camStartX + dx; cameraY = camStartY + dy;
+    }
+    if (e.touches.length === 2) {
+      const d = Math.hypot(
+        e.touches[0].clientX - e.touches[1].clientX,
+        e.touches[0].clientY - e.touches[1].clientY
+      );
+      if (lastTouchDist) cameraZoom = Math.max(0.4, Math.min(3, cameraZoom * (d / lastTouchDist)));
+      lastTouchDist = d;
+    }
+  }, { passive: false });
+  canvas.addEventListener('touchend', () => { isDragging = false; lastTouchDist = null; });
+}
+
+// Keyboard controls
+window.addEventListener('keydown', e => {
+  const panSpeed = 20 / cameraZoom;
+  switch (e.key) {
+    case 'ArrowLeft': case 'q': case 'Q': cameraX += panSpeed; break;
+    case 'ArrowRight': case 'd': case 'D': cameraX -= panSpeed; break;
+    case 'ArrowUp': case 'z': case 'Z': cameraY += panSpeed; break;
+    case 'ArrowDown': case 's': case 'S': cameraY -= panSpeed; break;
+    case '+': case '=': cameraZoom = Math.min(3, cameraZoom * 1.1); break;
+    case '-': cameraZoom = Math.max(0.4, cameraZoom * 0.9); break;
+  }
+});
+
+// ── Vehicle Simulation ────────────────────────────────────────────────
+class Vehicle {
+  constructor(route, network, color) {
+    this.route = route;
+    this.network = network;
+    this.color = color;
+    this.pathProgress = 0;
+    this.speed = 0.3 + Math.random() * 0.4;
+    this.segmentIndex = 0;
+    this.done = false;
+    this.size = 5 + Math.random() * 3;
+    this.trail = [];
+  }
+
+  getPositionOnEdge() {
+    if (this.segmentIndex >= this.route.path.length - 1) return null;
+    const fromId = this.route.path[this.segmentIndex];
+    const toId = this.route.path[this.segmentIndex + 1];
+    const fromNode = this.network.nodes.find(n => n.id === fromId);
+    const toNode = this.network.nodes.find(n => n.id === toId);
+    if (!fromNode || !toNode) return null;
+    return {
+      x: fromNode.x + (toNode.x - fromNode.x) * this.pathProgress,
+      y: fromNode.y + (toNode.y - fromNode.y) * this.pathProgress,
+      dx: toNode.x - fromNode.x,
+      dy: toNode.y - fromNode.y,
+    };
+  }
+
+  update(dt, congestionFactor = 1) {
+    if (this.done) return;
+    const pos = this.getPositionOnEdge();
+    if (!pos) { this.done = true; return; }
+
+    this.trail.push({ x: pos.x, y: pos.y });
+    if (this.trail.length > 8) this.trail.shift();
+
+    this.pathProgress += this.speed * dt * 0.5 / congestionFactor;
+    if (this.pathProgress >= 1) {
+      this.pathProgress = 0;
+      this.segmentIndex++;
+      if (this.segmentIndex >= this.route.path.length - 1) {
+        this.done = true;
+        spawnParticles(pos.x, pos.y, this.color, 8);
+      }
+    }
+  }
+
+  draw(ctx) {
+    const pos = this.getPositionOnEdge();
+    if (!pos) return;
+    const s = worldToScreen(pos.x, pos.y);
+
+    // Trail
+    if (this.trail.length > 2) {
+      ctx.beginPath();
+      const ts = worldToScreen(this.trail[0].x, this.trail[0].y);
+      ctx.moveTo(ts.x, ts.y);
+      for (let i = 1; i < this.trail.length; i++) {
+        const p = worldToScreen(this.trail[i].x, this.trail[i].y);
+        ctx.lineTo(p.x, p.y);
+      }
+      ctx.strokeStyle = this.color + '40';
+      ctx.lineWidth = 2 * cameraZoom;
+      ctx.stroke();
+    }
+
+    // Glow
+    const grd = ctx.createRadialGradient(s.x, s.y, 0, s.x, s.y, this.size * cameraZoom * 2);
+    grd.addColorStop(0, this.color + 'aa');
+    grd.addColorStop(1, this.color + '00');
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, this.size * cameraZoom * 2, 0, Math.PI * 2);
+    ctx.fillStyle = grd;
+    ctx.fill();
+
+    // Car body
+    ctx.save();
+    ctx.translate(s.x, s.y);
+    const angle = Math.atan2(pos.dy, pos.dx);
+    ctx.rotate(angle);
+    ctx.fillStyle = this.color;
+    const w = this.size * cameraZoom, h = w * 0.5;
+    ctx.beginPath();
+    // Fallback: use rect if roundRect is not supported
+    if (ctx.roundRect) {
+      ctx.roundRect(-w, -h/2, w*2, h, 2);
+    } else {
+      ctx.rect(-w, -h/2, w*2, h);
+    }
+    ctx.fill();
+    // Headlight
+    ctx.fillStyle = '#ffffffcc';
+    ctx.beginPath();
+    ctx.arc(w, 0, 2 * cameraZoom, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+}
+
+class Particle {
+  constructor(x, y, color) {
+    this.x = x; this.y = y; this.color = color;
+    this.vx = (Math.random() - 0.5) * 60;
+    this.vy = (Math.random() - 0.5) * 60;
+    this.life = 1; this.size = 3 + Math.random() * 4;
+  }
+  update(dt) {
+    this.x += this.vx * dt; this.y += this.vy * dt;
+    this.life -= dt * 1.5;
+    this.vy += 20 * dt;
+  }
+  draw(ctx) {
+    const s = worldToScreen(this.x, this.y);
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, this.size * this.life * cameraZoom, 0, Math.PI * 2);
+    ctx.fillStyle = this.color + Math.floor(this.life * 255).toString(16).padStart(2,'0');
+    ctx.fill();
+  }
+}
+
+function spawnParticles(x, y, color, count) {
+  for (let i = 0; i < count; i++) particles.push(new Particle(x, y, color));
+}
+
+function spawnVehicles() {
+  if (!currentNetwork || driverDistribution.length === 0) return;
+  vehicles = [];
+  currentNetwork.routes.forEach((route, ri) => {
+    const count = Math.min(Math.floor(driverDistribution[ri] / 5), 20);
+    for (let j = 0; j < count; j++) {
+      const v = new Vehicle(route, currentNetwork, route.color);
+      v.pathProgress = Math.random();
+      v.segmentIndex = Math.floor(Math.random() * (route.path.length - 1));
+      vehicles.push(v);
+    }
+  });
+}
+
+// ── Render Loop ───────────────────────────────────────────────────────
+let lastTime = 0;
+
+function startRenderLoop() {
+  if (animFrame) cancelAnimationFrame(animFrame);
+  function loop(ts) {
+    const dt = Math.min((ts - lastTime) / 1000, 0.05);
+    lastTime = ts;
+    render(dt);
+    animFrame = requestAnimationFrame(loop);
+  }
+  animFrame = requestAnimationFrame(loop);
+}
+
+function render(dt) {
+  if (!canvas || !ctx) return;
+  const W = canvas.width, H = canvas.height;
+  ctx.clearRect(0, 0, W, H);
+
+  // Background
+  const bg = ctx.createRadialGradient(W/2, H/2, 0, W/2, H/2, Math.max(W,H));
+  bg.addColorStop(0, '#05101e');
+  bg.addColorStop(1, '#020810');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, W, H);
+
+  // Grid lines (city grid)
+  drawCityGrid(ctx, W, H);
+
+  if (!currentNetwork) return;
+
+  // Edges
+  currentNetwork.edges.forEach(edge => drawEdge(edge, dt));
+
+  // Nodes
+  currentNetwork.nodes.forEach(node => drawNode(node));
+
+  // Vehicles
+  vehicles.forEach(v => {
+    if (!v.done) {
+      const flows = computeEdgeFlows(driverDistribution, currentNetwork);
+      const edgeId = getEdgeIdForSegment(v);
+      const congestion = edgeId ? Math.max(1, (flows[edgeId] || 0) / 30) : 1;
+      v.update(dt, congestion);
+      v.draw(ctx);
+    }
+  });
+
+  // Remove dead particles; remove done vehicles and respawn
+  particles = particles.filter(p => { p.update(dt); if (p.life > 0) { p.draw(ctx); return true; } return false; });
+
+  // Respawn done vehicles
+  const doneCount = vehicles.filter(v => v.done).length;
+  if (doneCount > 0 && currentNetwork && driverDistribution.length) {
+    vehicles = vehicles.filter(v => !v.done);
+    currentNetwork.routes.forEach((route, ri) => {
+      for (let j = 0; j < Math.floor(doneCount / currentNetwork.routes.length) + 1; j++) {
+        if (vehicles.length > 60) return;
+        const v = new Vehicle(route, currentNetwork, route.color);
+        vehicles.push(v);
+      }
+    });
+  }
+}
+
+function getEdgeIdForSegment(vehicle) {
+  if (vehicle.segmentIndex >= vehicle.route.path.length - 1) return null;
+  const fromId = vehicle.route.path[vehicle.segmentIndex];
+  const toId = vehicle.route.path[vehicle.segmentIndex + 1];
+  const edge = currentNetwork.edges.find(e =>
+    (e.from === fromId && e.to === toId) || (e.to === fromId && e.from === toId)
+  );
+  return edge ? edge.id : null;
+}
+
+function drawCityGrid(ctx, W, H) {
+  const gridSize = 60 * cameraZoom;
+  const offsetX = (cameraX * cameraZoom + W/2) % gridSize;
+  const offsetY = (cameraY * cameraZoom + H/2) % gridSize;
+
+  ctx.strokeStyle = 'rgba(0,245,255,0.04)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let x = offsetX; x < W; x += gridSize) { ctx.moveTo(x, 0); ctx.lineTo(x, H); }
+  for (let y = offsetY; y < H; y += gridSize) { ctx.moveTo(0, y); ctx.lineTo(W, y); }
+  ctx.stroke();
+}
+
+function drawEdge(edge, dt) {
+  const fromNode = currentNetwork.nodes.find(n => n.id === edge.from);
+  const toNode = currentNetwork.nodes.find(n => n.id === edge.to);
+  if (!fromNode || !toNode) return;
+
+  const s1 = worldToScreen(fromNode.x, fromNode.y);
+  const s2 = worldToScreen(toNode.x, toNode.y);
+
+  const flows = computeEdgeFlows(driverDistribution, currentNetwork);
+  const flow = flows[edge.id] || 0;
+  const congestion = flow / (edge.capacity || 100);
+
+  // Road shadow
+  ctx.beginPath();
+  ctx.moveTo(s1.x, s1.y);
+  ctx.lineTo(s2.x, s2.y);
+  ctx.strokeStyle = 'rgba(0,0,0,0.5)';
+  ctx.lineWidth = (14 + flow * 0.08) * cameraZoom;
+  ctx.stroke();
+
+  // Road body
+  ctx.beginPath();
+  ctx.moveTo(s1.x, s1.y);
+  ctx.lineTo(s2.x, s2.y);
+  const congColor = congestion < 0.5
+    ? interpolateColor('#00ff99', '#ffcc00', congestion * 2)
+    : interpolateColor('#ffcc00', '#ff2244', (congestion - 0.5) * 2);
+  ctx.strokeStyle = edge.isNew
+    ? (G.currentMission >= 2 ? '#ffe60088' : 'rgba(100,100,100,0.3)')
+    : congColor + '99';
+  ctx.lineWidth = (10 + flow * 0.06) * cameraZoom;
+  ctx.lineCap = 'round';
+  ctx.stroke();
+
+  // Glow for new road
+  if (edge.isNew) {
+    ctx.beginPath();
+    ctx.moveTo(s1.x, s1.y);
+    ctx.lineTo(s2.x, s2.y);
+    ctx.strokeStyle = '#ffe60033';
+    ctx.lineWidth = (20) * cameraZoom;
+    ctx.stroke();
+  }
+
+  // Road markings
+  ctx.beginPath();
+  ctx.moveTo(s1.x, s1.y);
+  ctx.lineTo(s2.x, s2.y);
+  ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+  ctx.lineWidth = 1 * cameraZoom;
+  ctx.setLineDash([10 * cameraZoom, 10 * cameraZoom]);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Toll indicator
+  if (edge.toll > 0) {
+    const mx = (s1.x + s2.x) / 2, my = (s1.y + s2.y) / 2;
+    ctx.beginPath();
+    ctx.arc(mx, my, 10 * cameraZoom, 0, Math.PI * 2);
+    ctx.fillStyle = '#ffe600';
+    ctx.fill();
+    ctx.fillStyle = '#000';
+    ctx.font = `bold ${8 * cameraZoom}px Orbitron`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('$', mx, my);
+  }
+
+  // Label
+  const mx = (s1.x + s2.x) / 2 + 15, my = (s1.y + s2.y) / 2 - 15;
+  ctx.font = `${10 * cameraZoom}px Rajdhani`;
+  ctx.textAlign = 'center';
+  ctx.fillStyle = 'rgba(192,216,240,0.6)';
+  ctx.fillText(`${edge.label} [${Math.round(flow)}]`, mx, my);
+}
+
+function drawNode(node) {
+  const s = worldToScreen(node.x, node.y);
+
+  // Glow
+  const grd = ctx.createRadialGradient(s.x, s.y, 0, s.x, s.y, 40 * cameraZoom);
+  grd.addColorStop(0, node.color + '44');
+  grd.addColorStop(1, node.color + '00');
+  ctx.beginPath();
+  ctx.arc(s.x, s.y, 40 * cameraZoom, 0, Math.PI * 2);
+  ctx.fillStyle = grd;
+  ctx.fill();
+
+  // Hexagon node
+  ctx.beginPath();
+  for (let i = 0; i < 6; i++) {
+    const angle = (i * Math.PI) / 3 - Math.PI / 6;
+    const r = 18 * cameraZoom;
+    if (i === 0) ctx.moveTo(s.x + r * Math.cos(angle), s.y + r * Math.sin(angle));
+    else ctx.lineTo(s.x + r * Math.cos(angle), s.y + r * Math.sin(angle));
+  }
+  ctx.closePath();
+  ctx.fillStyle = '#050f20';
+  ctx.fill();
+  ctx.strokeStyle = node.color;
+  ctx.lineWidth = 2 * cameraZoom;
+  ctx.stroke();
+
+  // Label
+  ctx.font = `bold ${10 * cameraZoom}px Orbitron`;
+  ctx.textAlign = 'center';
+  ctx.fillStyle = node.color;
+  ctx.fillText(node.label, s.x, s.y + 30 * cameraZoom);
+}
+
+function interpolateColor(c1, c2, t) {
+  const h1 = parseInt(c1.slice(1), 16), h2 = parseInt(c2.slice(1), 16);
+  const r = Math.round(((h1>>16)&0xff) + (((h2>>16)&0xff) - ((h1>>16)&0xff)) * t);
+  const g = Math.round(((h1>>8)&0xff) + (((h2>>8)&0xff) - ((h1>>8)&0xff)) * t);
+  const b = Math.round((h1&0xff) + ((h2&0xff) - (h1&0xff)) * t);
+  return '#' + [r,g,b].map(x => x.toString(16).padStart(2,'0')).join('');
+}
+
+// ── Screen Management ─────────────────────────────────────────────────
+function showScreen(id) {
+  document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+  document.getElementById(id).classList.add('active');
+}
+
+function showMissions() {
+  updateMissionCards();
+  showScreen('missionScreen');
+}
+
+function updateMissionCards() {
+  for (let m = 1; m <= 4; m++) {
+    const card = document.getElementById(`card-${m}`);
+    if (!card) continue;
+    card.classList.remove('locked', 'completed');
+    if (G.completedMissions.includes(m)) {
+      card.classList.add('completed');
+      updateStars(m, G.scores[m]);
+    } else if (m > 1 && !G.completedMissions.includes(m - 1)) {
+      card.classList.add('locked');
+    }
+  }
+}
+
+function updateStars(mission, score) {
+  const starEls = document.querySelectorAll(`#stars-${mission} .star`);
+  const stars = score >= 800 ? 3 : score >= 500 ? 2 : 1;
+  starEls.forEach((s, i) => {
+    s.classList.toggle('filled', i < stars);
+  });
+}
+
+let pendingMission = null;
+
+function startMission(m) {
+  if (m > 1 && !G.completedMissions.includes(m - 1)) {
+    showToast('Complete previous mission first!', 'warning');
+    return;
+  }
+
+  pendingMission = m;
+  const md = MISSIONS[m];
+  document.getElementById('modalMissionTitle').textContent = `Mission ${m}: ${md.name}`;
+  document.getElementById('modalConcept').textContent = md.concept;
+  document.getElementById('modalMissionDesc').textContent = md.brief;
+  document.getElementById('modalMissionGoal').innerHTML = `<strong>🎯 Goal:</strong> ${md.goal}`;
+  document.getElementById('missionModal').classList.add('active');
+}
+
+function closeMissionModalAndStart() {
+  closeModal('missionModal');
+  launchMission(pendingMission);
+}
+
+function launchMission(m) {
+  G.currentMission = m;
+  G.missionPhase = 'setup';
+  G.simRunning = false;
+  G.score = 0;
+  playerPrediction = null;
+  missionCompleted = false;
+  bridgeClosed = false;
+
+  currentMissionData = MISSIONS[m];
+  currentNetwork = getNetwork(currentMissionData.network, 800, 600);
+
+  // Reset network tolls
+  currentNetwork.edges.forEach(e => { e.toll = 0; });
+
+  // Initial even distribution
+  const R = currentNetwork.routes.length;
+  const baseCount = Math.floor(currentMissionData.totalDrivers / R);
+  driverDistribution = currentNetwork.routes.map(() => baseCount);
+  driverDistribution[0] += currentMissionData.totalDrivers - driverDistribution.reduce((a,b)=>a+b,0);
+
+  simNashDist = findNashEquilibrium(currentNetwork, currentMissionData.totalDrivers);
+  simSocialOpt = findSocialOptimum(currentNetwork, currentMissionData.totalDrivers);
+
+  // Update sidebar
+  document.getElementById('missionNum').textContent = String(m).padStart(2,'0');
+  document.getElementById('topMission').textContent = `M0${m}`;
+  document.getElementById('missionNameLabel').textContent = currentMissionData.name;
+  document.getElementById('missionBrief').textContent = currentMissionData.brief;
+
+  document.getElementById('btnNext').style.display = 'none';
+  document.getElementById('btnSimulate').style.display = '';
+  document.getElementById('tollPanel').style.display = m === 3 ? 'block' : 'none';
+
+  updateSidebar();
+  spawnVehicles();
+
+  showScreen('gameScreen');
+
+  // Reset camera
+  cameraX = 0; cameraY = 0; cameraZoom = 1;
+
+  // Show prediction if needed
+  if (currentMissionData.prediction) {
+    setTimeout(() => showPredictionPanel(), 500);
+  }
+
+  // Setup toll controls for mission 3
+  if (m === 3) {
+    setupTollControls();
+  }
+
+  // Update phase
+  setPhase('setup');
+}
+
+function setPhase(phase, subText = '') {
+  G.missionPhase = phase;
+  const labels = {
+    setup: 'SETUP',
+    predict: 'PREDICTION',
+    simulate: 'SIMULATING...',
+    result: 'COMPLETE'
+  };
+  const progresses = { setup: 15, predict: 35, simulate: 70, result: 100 };
+  document.getElementById('phaseText').textContent = labels[phase] || phase;
+  document.getElementById('phaseProgress').style.width = (progresses[phase] || 50) + '%';
+  document.getElementById('phaseSubText').textContent = subText;
+}
+
+// ── Prediction System ─────────────────────────────────────────────────
+function showPredictionPanel() {
+  const pd = currentMissionData.prediction;
+  if (!pd) return;
+  document.getElementById('predictionPanel').style.display = 'block';
+  document.getElementById('predictionQuestion').textContent = pd.question;
+  const choicesEl = document.getElementById('predictionChoices');
+  choicesEl.innerHTML = '';
+  pd.choices.forEach((choice, i) => {
+    const btn = document.createElement('button');
+    btn.className = 'prediction-btn';
+    btn.textContent = choice;
+    btn.onclick = () => makePrediction(i);
+    choicesEl.appendChild(btn);
+  });
+  setPhase('predict', 'Make your prediction!');
+}
+
+function makePrediction(choice) {
+  playerPrediction = choice;
+  const pd = currentMissionData.prediction;
+  const correct = choice === pd.correct;
+
+  const btns = document.querySelectorAll('.prediction-btn');
+  btns.forEach((btn, i) => {
+    btn.style.borderColor = i === pd.correct ? 'var(--neon-green)' : (i === choice && !correct) ? 'var(--neon-pink)' : '';
+    btn.style.background = i === pd.correct ? 'rgba(57,255,20,0.1)' : (i === choice && !correct) ? 'rgba(255,0,128,0.1)' : '';
+    btn.disabled = true;
+  });
+
+  if (correct) {
+    G.score += 200;
+    showToast('✓ Correct! +200 pts', 'success');
+  } else {
+    showToast('✗ Not quite — simulate to see!', 'info');
+  }
+
+  updateStatDisplay();
+  setTimeout(() => {
+    setPhase('predict', correct ? '✓ Correct prediction!' : '✗ Simulate to see the truth');
+  }, 500);
+}
+
+// ── Simulation ────────────────────────────────────────────────────────
+function runSimulation() {
+  if (G.simRunning) return;
+
+  if (G.currentMission === 3) {
+    runTollSimulation();
+    return;
+  }
+
+  G.simRunning = true;
+  document.getElementById('btnSimulate').disabled = true;
+  document.getElementById('equilibriumStatus').innerHTML =
+    'STATUS: <span class="topbar-value" style="color:var(--neon-orange)">COMPUTING...</span>';
+  setPhase('simulate', 'Finding Nash Equilibrium...');
+
+  let iterCount = 0;
+  const targetDist = simNashDist.slice();
+  const startDist = driverDistribution.slice();
+
+  function animateToNash() {
+    iterCount++;
+    const t = Math.min(iterCount / 30, 1);
+    // Interpolate toward Nash
+    driverDistribution = startDist.map((v, i) =>
+      Math.round(v + (targetDist[i] - v) * easeInOut(t))
+    );
+    // Fix rounding
+    const total = driverDistribution.reduce((a,b)=>a+b,0);
+    driverDistribution[0] += currentMissionData.totalDrivers - total;
+
+    updateStatDisplay();
+    spawnVehicles();
+
+    // Update time display
+    G.elapsedSec += 0.1;
+    document.getElementById('topTime').textContent = Math.round(G.elapsedSec) + 's';
+
+    if (t < 1) {
+      G.simTimer = setTimeout(animateToNash, 100);
+    } else {
+      onSimulationComplete();
+    }
+  }
+
+  animateToNash();
+}
+
+function easeInOut(t) {
+  return t < 0.5 ? 2*t*t : -1+(4-2*t)*t;
+}
+
+function onSimulationComplete() {
+  G.simRunning = false;
+  document.getElementById('btnSimulate').disabled = false;
+
+  // Check for Braess
+  const nash_dist = simNashDist;
+  const flows = computeEdgeFlows(nash_dist, currentNetwork);
+  const nashAvg = nash_dist.reduce((acc, count, ri) =>
+    acc + count * computeRouteCost(currentNetwork.routes[ri], flows, currentNetwork), 0
+  ) / currentMissionData.totalDrivers;
+
+  document.getElementById('equilibriumStatus').innerHTML =
+    'STATUS: <span class="topbar-value" style="color:var(--neon-green)">EQUILIBRIUM</span>';
+
+  // Show equilibrium flash
+  const flash = document.createElement('div');
+  flash.className = 'eq-flash';
+  flash.innerHTML = '⚖ NASH EQUILIBRIUM<br><span style="font-size:0.8rem">No driver benefits from switching!</span>';
+  document.querySelector('.game-canvas-wrap').appendChild(flash);
+  setTimeout(() => flash.remove(), 2500);
+
+  // Score for reaching equilibrium
+  G.score += 300;
+  spawnParticlesOnCanvas();
+
+  updateStatDisplay();
+  missionCompleted = true;
+  document.getElementById('btnNext').style.display = '';
+  setPhase('result', 'Equilibrium reached!');
+
+  showToast(`Nash Equilibrium! Avg time: ${Math.round(nashAvg)} min`, 'success');
+}
+
+function spawnParticlesOnCanvas() {
+  if (!currentNetwork) return;
+  const endNode = currentNetwork.nodes.find(n => n.id === 'E');
+  if (endNode) {
+    for (let i = 0; i < 20; i++) spawnParticles(endNode.x, endNode.y, '#39ff14', 1);
+  }
+}
+
+// ── Toll Simulation (Mission 3) ───────────────────────────────────────
+function setupTollControls() {
+  G.tollValues = {};
+  currentNetwork.edges.forEach(e => { G.tollValues[e.id] = 0; });
+
+  const container = document.getElementById('tollControls');
+  container.innerHTML = '';
+
+  currentNetwork.edges.forEach(edge => {
+    const div = document.createElement('div');
+    div.className = 'toll-control';
+    div.innerHTML = `
+      <span class="toll-label">${edge.label}</span>
+      <button class="toll-btn" onclick="changeToll('${edge.id}', -5)">−</button>
+      <span class="toll-value" id="toll-${edge.id}">$0</span>
+      <button class="toll-btn" onclick="changeToll('${edge.id}', +5)">+</button>
+    `;
+    container.appendChild(div);
+  });
+}
+
+function changeToll(edgeId, delta) {
+  G.tollValues[edgeId] = Math.max(0, Math.min(100, (G.tollValues[edgeId] || 0) + delta));
+  document.getElementById(`toll-${edgeId}`).textContent = `$${G.tollValues[edgeId]}`;
+
+  // Apply to network
+  const edge = currentNetwork.edges.find(e => e.id === edgeId);
+  if (edge) edge.toll = G.tollValues[edgeId];
+}
+
+function runTollSimulation() {
+  G.simRunning = true;
+  document.getElementById('btnSimulate').disabled = true;
+  setPhase('simulate', 'Simulating with tolls...');
+
+  // Apply tolls to network
+  currentNetwork.edges.forEach(edge => {
+    edge.toll = G.tollValues[edge.id] || 0;
+  });
+
+  // Find new Nash with tolls
+  const tollNash = findNashEquilibrium(currentNetwork, currentMissionData.totalDrivers);
+  const flows = computeEdgeFlows(tollNash, currentNetwork);
+  const tollAvg = tollNash.reduce((acc, count, ri) =>
+    acc + count * computeRouteCost(currentNetwork.routes[ri], flows, currentNetwork), 0
+  ) / currentMissionData.totalDrivers;
+
+  // Social optimum (without tolls)
+  const socialOpt = simSocialOpt;
+  const optFlows = computeEdgeFlows(socialOpt.dist, currentNetwork);
+  const optAvg = socialOpt.totalCost / currentMissionData.totalDrivers;
+
+  setTimeout(() => {
+    // Animate distribution
+    const startDist = driverDistribution.slice();
+    let iter = 0;
+    function animateToll() {
+      iter++;
+      const t = Math.min(iter / 25, 1);
+      driverDistribution = startDist.map((v, i) =>
+        Math.round(v + (tollNash[i] - v) * easeInOut(t))
+      );
+      const tot = driverDistribution.reduce((a,b)=>a+b,0);
+      driverDistribution[0] += currentMissionData.totalDrivers - tot;
+      updateStatDisplay();
+      spawnVehicles();
+      if (t < 1) {
+        setTimeout(animateToll, 80);
+      } else {
+        G.simRunning = false;
+        document.getElementById('btnSimulate').disabled = false;
+
+        const success = tollAvg <= 55;
+        if (success) {
+          G.score += 500;
+          missionCompleted = true;
+          document.getElementById('btnNext').style.display = '';
+          showToast(`🏆 Optimal! Avg: ${tollAvg.toFixed(1)} min`, 'success');
+          document.getElementById('equilibriumStatus').innerHTML =
+            'STATUS: <span class="topbar-value" style="color:var(--neon-green)">OPTIMAL!</span>';
+        } else {
+          showToast(`Avg time: ${tollAvg.toFixed(1)} min — target ≤55 min`, 'warning');
+          G.score += 100;
+        }
+        setPhase('result', success ? 'Optimum achieved!' : 'Keep adjusting tolls!');
+        updateStatDisplay();
+      }
+    }
+    animateToll();
+  }, 300);
+}
+
+// ── Sidebar Updates ───────────────────────────────────────────────────
+function updateSidebar() {
+  updateRouteList();
+  updateStatDisplay();
+  updateMeterBars();
+}
+
+function updateRouteList() {
+  const list = document.getElementById('routeList');
+  list.innerHTML = '';
+  if (!currentNetwork) return;
+
+  const flows = computeEdgeFlows(driverDistribution, currentNetwork);
+
+  currentNetwork.routes.forEach((route, i) => {
+    const cost = computeRouteCost(route, flows, currentNetwork);
+    const count = driverDistribution[i] || 0;
+
+    const item = document.createElement('div');
+    item.className = 'route-item';
+    item.innerHTML = `
+      <span>
+        <span class="route-dot" style="background:${route.color}"></span>
+        ${route.label}
+      </span>
+      <span style="display:flex; flex-direction:column; align-items:flex-end;">
+        <span class="route-time" style="color:${route.color}">${Math.round(cost)} min</span>
+        <span style="font-size:0.65rem; color:rgba(192,216,240,0.5)">${count} drivers</span>
+      </span>
+    `;
+    list.appendChild(item);
+  });
+}
+
+function updateStatDisplay() {
+  if (!currentNetwork || !currentMissionData) return;
+
+  const flows = computeEdgeFlows(driverDistribution, currentNetwork);
+  const costs = currentNetwork.routes.map(r => computeRouteCost(r, flows, currentNetwork));
+  const avgCost = driverDistribution.reduce((acc, cnt, i) =>
+    acc + cnt * costs[i], 0) / currentMissionData.totalDrivers;
+
+  // Nash reference (without tolls)
+  const nashRef = simNashDist;
+  const nashFlows = computeEdgeFlows(nashRef, currentNetwork);
+  const nashAvg = nashRef.reduce((acc, cnt, i) =>
+    acc + cnt * computeRouteCost(currentNetwork.routes[i], nashFlows, currentNetwork), 0
+  ) / currentMissionData.totalDrivers;
+
+  const optAvg = simSocialOpt.totalCost / currentMissionData.totalDrivers;
+
+  document.getElementById('statAvg').textContent = `${avgCost.toFixed(1)} min`;
+  document.getElementById('statDrivers').textContent = currentMissionData.totalDrivers;
+  document.getElementById('statNash').textContent = `${nashAvg.toFixed(1)} min`;
+  document.getElementById('statOpt').textContent = `${optAvg.toFixed(1)} min`;
+  document.getElementById('statScore').textContent = G.score;
+  document.getElementById('topScore').textContent = G.score;
+
+  updateRouteList();
+  updateMeterBars();
+
+  // Color stat
+  const statEl = document.getElementById('statAvg');
+  if (avgCost <= optAvg * 1.05) statEl.className = 'stat-value good';
+  else if (avgCost <= nashAvg * 1.1) statEl.className = 'stat-value warning';
+  else statEl.className = 'stat-value danger';
+}
+
+function updateMeterBars() {
+  const container = document.getElementById('meterBars');
+  container.innerHTML = '';
+  if (!currentNetwork) return;
+
+  const flows = computeEdgeFlows(driverDistribution, currentNetwork);
+
+  currentNetwork.edges.forEach(edge => {
+    const flow = flows[edge.id] || 0;
+    const pct = Math.min((flow / (edge.capacity || 100)) * 100, 100);
+    const color = pct < 50 ? '#39ff14' : pct < 75 ? '#ffe600' : '#ff2244';
+
+    container.innerHTML += `
+      <div class="meter-bar-wrap">
+        <span class="meter-label">${edge.label.split(' ').pop()}</span>
+        <div class="meter-bar">
+          <div class="meter-fill" style="width:${pct}%; background:${color}"></div>
+        </div>
+        <span class="meter-num" style="color:${color}">${Math.round(flow)}</span>
+      </div>
+    `;
+  });
+}
+
+// ── Mission Navigation ────────────────────────────────────────────────
+function nextMission() {
+  if (!missionCompleted) return;
+
+  const m = G.currentMission;
+  G.scores[m] = G.score;
+  G.totalScore += G.score;
+
+  if (!G.completedMissions.includes(m)) G.completedMissions.push(m);
+
+  // Show results
+  showResults(m, G.score);
+}
+
+function showResults(mission, score) {
+  const md = MISSIONS[mission];
+  const flows = computeEdgeFlows(simNashDist, currentNetwork);
+  const nashAvg = simNashDist.reduce((acc, cnt, i) =>
+    acc + cnt * computeRouteCost(currentNetwork.routes[i], flows, currentNetwork), 0
+  ) / currentMissionData.totalDrivers;
+
+  const predScore = playerPrediction === md.prediction?.correct ? 200 : 0;
+  const effScore = Math.min(400, Math.round(score * 0.5));
+  const speedScore = score - predScore - effScore;
+
+  document.getElementById('resultsIcon').textContent = score >= 700 ? '🏆' : score >= 400 ? '🎯' : '🚗';
+  document.getElementById('resultsTitle').textContent = score >= 700 ? 'BRILLIANT!' : score >= 400 ? 'MISSION COMPLETE!' : 'COMPLETED!';
+  document.getElementById('resultsConcept').textContent = md.concept + ' Discovered!';
+  document.getElementById('resultsScore').textContent = score;
+  document.getElementById('brkPrediction').textContent = `+${predScore}`;
+  document.getElementById('brkEfficiency').textContent = `+${effScore}`;
+  document.getElementById('brkSpeed').textContent = `+${Math.max(0, speedScore)}`;
+  document.getElementById('resultsInsight').textContent = md.insight;
+
+  const nextBtn = document.getElementById('resultsNextBtn');
+  if (mission < 4) {
+    nextBtn.textContent = 'NEXT MISSION →';
+    nextBtn.onclick = () => { launchMission(mission + 1); };
+  } else {
+    nextBtn.textContent = '🏆 ALL MISSIONS DONE!';
+    nextBtn.onclick = () => showMissions();
+  }
+
+  showScreen('resultsScreen');
+}
+
+function goResultsNext() {
+  const m = G.currentMission;
+  if (m < 4) launchMission(m + 1);
+  else showMissions();
+}
+
+function resetMission() {
+  if (G.simTimer) clearTimeout(G.simTimer);
+  G.simRunning = false;
+  G.score = 0;
+  missionCompleted = false;
+  playerPrediction = null;
+  bridgeClosed = false;
+  document.getElementById('btnNext').style.display = 'none';
+  document.getElementById('btnSimulate').disabled = false;
+  document.getElementById('predictionPanel').style.display = 'none';
+
+  // Reload
+  launchMission(G.currentMission);
+}
+
+function exitToMenu() {
+  if (G.simTimer) clearTimeout(G.simTimer);
+  G.simRunning = false;
+  showMissions();
+}
+
+// ── Theory Guide ──────────────────────────────────────────────────────
+const CONCEPTS = [
+  {
+    title: "Nash Equilibrium",
+    color: "#00f5ff",
+    content: `A <strong>Nash Equilibrium</strong> is a stable state where no player (driver) can improve their outcome by changing their strategy alone, given what everyone else is doing.<br><br>
+    In traffic: when every driver is on their "best route" given current traffic, no driver has reason to switch. The system is stable — but not necessarily optimal!<br><br>
+    <span class="highlight">Named after John Nash (A Beautiful Mind), who proved such equilibria always exist in finite games.</span>`
+  },
+  {
+    title: "Braess's Paradox",
+    color: "#ffe600",
+    content: `<strong>Braess's Paradox</strong> (1968) shows that adding more resources to a network can counterintuitively worsen overall performance.<br><br>
+    When a "free" shortcut is added, all selfish drivers take it, causing congestion. Everyone ends up slower than before the new road was built!<br><br>
+    <span class="highlight">Real examples: Removing certain roads in Seoul and Stuttgart actually IMPROVED traffic flow!</span>`
+  },
+  {
+    title: "Social Optimum vs Nash",
+    color: "#39ff14",
+    content: `The <strong>Social Optimum</strong> is the resource allocation that minimizes total cost for everyone — found by a benevolent planner, not individual choice.<br><br>
+    The <strong>Price of Anarchy</strong> measures how much individual rationality hurts collective welfare: it's the ratio of Nash equilibrium cost to Social Optimum cost.<br><br>
+    <span class="highlight">Tolls, regulations, and incentives can guide selfish agents toward the social optimum — this is a core insight of mechanism design.</span>`
+  },
+  {
+    title: "Strategic Interaction",
+    color: "#ff6b35",
+    content: `<strong>Game Theory</strong> studies situations where multiple rational agents make decisions that affect each other's outcomes.<br><br>
+    Key elements: <strong>Players</strong> (who decides?), <strong>Strategies</strong> (what can they choose?), <strong>Payoffs</strong> (what do they get?).<br><br>
+    The circular challenge: to choose my best strategy, I must predict what others will do — but they're doing the same! Game Theory provides tools to find stable solutions.<br><br>
+    <span class="highlight">Applications: economics, biology, AI, computer networks, politics, and urban planning!</span>`
+  }
+];
+
+let currentConceptIdx = 0;
+
+function showTheoryGuide() {
+  showConcept(0);
+  document.getElementById('theoryModal').classList.add('active');
+}
+
+function showConcept(idx) {
+  currentConceptIdx = idx;
+  const c = CONCEPTS[idx];
+  document.getElementById('conceptContent').innerHTML = `
+    <div style="margin-bottom:15px;">
+      <span style="font-family:Orbitron; color:${c.color}; font-size:1.1rem;">${c.title}</span>
+    </div>
+    <div style="line-height:1.8; color:rgba(192,216,240,0.9); font-size:0.95rem;">${c.content}</div>
+    <div style="display:flex; gap:8px; margin-top:20px;">
+      ${CONCEPTS.map((cc, i) => `<button onclick="showConcept(${i})" style="
+        padding: 4px 10px; cursor:pointer; font-size:0.75rem;
+        background:${i===idx ? cc.color+'22' : 'transparent'};
+        border: 1px solid ${i===idx ? cc.color : 'rgba(255,255,255,0.1)'};
+        color:${i===idx ? cc.color : 'rgba(192,216,240,0.5)'};
+        border-radius:2px; transition:all 0.2s;
+      ">${i+1}</button>`).join('')}
+    </div>
+  `;
+}
+
+function closeModal(id) {
+  document.getElementById(id).classList.remove('active');
+}
+
+// ── Toast Notifications ───────────────────────────────────────────────
+function showToast(msg, type = 'info') {
+  const toast = document.createElement('div');
+  toast.className = 'toast';
+  const colors = { success: '#39ff14', warning: '#ffe600', info: '#00f5ff', error: '#ff0080' };
+  toast.style.borderColor = colors[type] || colors.info;
+  toast.style.color = colors[type] || colors.info;
+  toast.textContent = msg;
+  document.body.appendChild(toast);
+  setTimeout(() => {
+    toast.style.transition = 'opacity 0.5s';
+    toast.style.opacity = '0';
+    setTimeout(() => toast.remove(), 500);
+  }, 3000);
+}
+
+// ── Title Screen Animation ────────────────────────────────────────────
+function buildTitleScene() {
+  const skyline = document.getElementById('skyline');
+  skyline.innerHTML = '';
+  const heights = [80,120,160,100,200,140,90,180,110,160,130,200,80,150,110,170,90,140,160,100];
+  heights.forEach((h, i) => {
+    const b = document.createElement('div');
+    b.className = 'building';
+    const w = 30 + Math.random() * 40;
+    b.style.cssText = `width:${w}px; height:${h}px;`;
+    b.style.animationDelay = `${i * 0.3}s`;
+
+    const wins = document.createElement('div');
+    wins.className = 'windows';
+    const rows = Math.floor(h / 15), cols = Math.floor(w / 12);
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        if (Math.random() > 0.4) {
+          const w2 = document.createElement('div');
+          w2.className = 'window-light';
+          w2.style.animationDuration = `${3 + Math.random() * 7}s`;
+          w2.style.animationDelay = `${Math.random() * 5}s`;
+          if (Math.random() > 0.6) w2.style.background = 'rgba(0,245,255,0.5)';
+          wins.appendChild(w2);
+        }
+      }
+    }
+    b.appendChild(wins);
+    skyline.appendChild(b);
+  });
+
+  // Spawn cars
+  const carsEl = document.getElementById('movingCars');
+  carsEl.innerHTML = '';
+  const carColors = ['#00f5ff','#ff6b35','#ffe600','#39ff14','#ff0080'];
+  for (let i = 0; i < 8; i++) {
+    const car = document.createElement('div');
+    car.className = 'car';
+    const color = carColors[i % carColors.length];
+    car.style.cssText = `
+      background:${color};
+      bottom:${5 + Math.random() * 25}px;
+      animation-duration:${4 + Math.random() * 6}s;
+      animation-delay:${-Math.random() * 10}s;
+      box-shadow: 0 0 10px ${color};
+    `;
+    carsEl.appendChild(car);
+  }
+}
+
+// ── Init ──────────────────────────────────────────────────────────────
+buildTitleScene();
+initCanvas();
+
+// Initial network preview on canvas (before game starts)
+setTimeout(() => {
+  currentNetwork = getNetwork('braess_base', canvas.width, canvas.height);
+  currentMissionData = MISSIONS[1];
+  driverDistribution = [50, 50];
+  spawnVehicles();
+}, 200);
+</script>
+</body>
+</html>
