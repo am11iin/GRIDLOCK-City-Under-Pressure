@@ -4,16 +4,24 @@ import type { MissionId, SaveDataV2 } from '../types/game';
 interface MissionSelectProps {
   save: SaveDataV2;
   onSelectMission: (id: MissionId) => void;
+  onOpenAssessment: () => void;
   onBack: () => void;
 }
 
 const MISSION_IDS: MissionId[] = [1, 2, 3, 4];
 
-export function MissionSelect({ save, onSelectMission, onBack }: MissionSelectProps) {
+export function MissionSelect({
+  save,
+  onSelectMission,
+  onOpenAssessment,
+  onBack,
+}: MissionSelectProps) {
+  const completedCount = MISSION_IDS.filter((id) => save.missions[id].completed).length;
+
   return (
-    <div className="fixed inset-0 z-20 flex flex-col items-center justify-center bg-black/55 p-5 backdrop-blur-xs">
+    <div className="fixed inset-0 z-20 flex flex-col items-center justify-center overflow-y-auto bg-black/55 p-5 backdrop-blur-xs">
       <div className="w-full max-w-4xl">
-        <div className="mb-6 flex items-center justify-between">
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2
               className="font-mono text-2xl font-black tracking-wider"
@@ -22,21 +30,35 @@ export function MissionSelect({ save, onSelectMission, onBack }: MissionSelectPr
               SELECT MISSION
             </h2>
             <p className="text-xs text-[var(--text-muted)]">
-              4 drives through Nexus City — learn strategy right from the driver&apos;s seat
+              Progress: {completedCount}/4 missions mastered • Total Score: {save.totalScore}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={onBack}
-            className="cursor-pointer rounded-xl border px-4 py-2 font-mono text-xs font-bold transition hover:bg-white/10"
-            style={{
-              backgroundColor: 'var(--bg-panel)',
-              borderColor: 'var(--border-glow)',
-              color: 'var(--text-main)',
-            }}
-          >
-            ← BACK
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onOpenAssessment}
+              className="cursor-pointer rounded-xl border px-4 py-2 font-mono text-xs font-bold transition hover:bg-white/10"
+              style={{
+                backgroundColor: 'var(--bg-panel)',
+                borderColor: 'var(--accent-warn)',
+                color: 'var(--accent-warn)',
+              }}
+            >
+              📊 FINAL ASSESSMENT
+            </button>
+            <button
+              type="button"
+              onClick={onBack}
+              className="cursor-pointer rounded-xl border px-4 py-2 font-mono text-xs font-bold transition hover:bg-white/10"
+              style={{
+                backgroundColor: 'var(--bg-panel)',
+                borderColor: 'var(--border-glow)',
+                color: 'var(--text-main)',
+              }}
+            >
+              ← BACK
+            </button>
+          </div>
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2">
@@ -105,8 +127,8 @@ export function MissionSelect({ save, onSelectMission, onBack }: MissionSelectPr
                     {m.conceptTag}
                   </span>
                   <span className="font-mono text-xs font-bold text-[var(--text-main)]">
-                    {prog.bestTimeSec !== null
-                      ? `Best: ${prog.bestTimeSec.toFixed(1)}s`
+                    {prog.completed
+                      ? `Mastery ${prog.masteryMetric}%`
                       : unlocked
                         ? 'Drive →'
                         : '🔒 Locked'}

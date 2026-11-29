@@ -1,6 +1,6 @@
 /**
  * Pure Web Audio API procedural sound synthesizer (zero external MP3/WAV files).
- * Generates subtle engine rumble, dual-tone horn, tire screech, crashes, toll chimes, and equilibrium chords.
+ * Generates speed-reactive engine rumble, tire screech, crashes, checkpoint chimes, and victory fanfare.
  */
 class SoundEngine {
   private ctx: AudioContext | null = null;
@@ -10,13 +10,28 @@ class SoundEngine {
   private engineFilter: BiquadFilterNode | null = null;
   private engineGain: GainNode | null = null;
   private muted = false;
+  private volume = 0.7;
   private engineActive = false;
+
+  private applyMasterGain(): void {
+    if (this.masterGain && this.ctx) {
+      const target = this.muted ? 0 : 0.45 * this.volume;
+      this.masterGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.03);
+    }
+  }
 
   public setMuted(muted: boolean): void {
     this.muted = muted;
-    if (this.masterGain && this.ctx) {
-      this.masterGain.gain.setTargetAtTime(muted ? 0 : 0.35, this.ctx.currentTime, 0.03);
-    }
+    this.applyMasterGain();
+  }
+
+  public setVolume(vol: number): void {
+    this.volume = Math.max(0, Math.min(1, vol));
+    this.applyMasterGain();
+  }
+
+  public getVolume(): number {
+    return this.volume;
   }
 
   public isMuted(): boolean {
@@ -26,11 +41,13 @@ class SoundEngine {
   private ensureContext(): AudioContext | null {
     if (typeof window === 'undefined') return null;
     if (!this.ctx) {
-      const AudioCtor = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      const AudioCtor =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
       if (!AudioCtor) return null;
       this.ctx = new AudioCtor();
       this.masterGain = this.ctx.createGain();
-      this.masterGain.gain.value = this.muted ? 0 : 0.35;
+      this.masterGain.gain.value = this.muted ? 0 : 0.45 * this.volume;
       this.masterGain.connect(this.ctx.destination);
     }
     if (this.ctx.state === 'suspended') {
@@ -69,16 +86,23 @@ class SoundEngine {
   }
 
   public updateEngine(normalizedSpeed: number, driving: boolean): void {
-    if (!this.ctx || !this.engineActive || !this.engineOscA || !this.engineOscB || !this.engineFilter || !this.engineGain) {
+    if (
+      !this.ctx ||
+      !this.engineActive ||
+      !this.engineOscA ||
+      !this.engineOscB ||
+      !this.engineFilter ||
+      !this.engineGain
+    ) {
       return;
     }
     const now = this.ctx.currentTime;
-    const clamped = Math.max(0, Math.min(1.2, normalizedSpeed));
-    const baseFreq = 42 + clamped * 82;
+    const clamped = Math.max(0, Math.min(1.25, normalizedSpeed));
+    const baseFreq = 44 + clamped * 86;
     this.engineOscA.frequency.setTargetAtTime(baseFreq, now, 0.06);
     this.engineOscB.frequency.setTargetAtTime(baseFreq * 1.98, now, 0.06);
-    this.engineFilter.frequency.setTargetAtTime(140 + clamped * 440, now, 0.08);
-    this.engineGain.gain.setTargetAtTime(driving ? 0.06 + clamped * 0.07 : 0.0001, now, 0.08);
+    this.engineFilter.frequency.setTargetAtTime(150 + clamped * 460, now, 0.08);
+    this.engineGain.gain.setTargetAtTime(driving ? 0.06 + clamped * 0.07 : 0.0001, now, 0.06);
   }
 
   public stopEngine(): void {
@@ -101,30 +125,6 @@ class SoundEngine {
     g.connect(this.masterGain);
     osc.start(now);
     osc.stop(now + 0.065);
-  }
-
-  public playHorn(): void {
-    const ctx = this.ensureContext();
-    if (!ctx || !this.masterGain || this.muted) return;
-    const now = ctx.currentTime;
-    for (const freq of [392, 493.88]) {
-      const osc = ctx.createOscillator();
-      const filter = ctx.createBiquadFilter();
-      const g = ctx.createGain();
-      osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(freq, now);
-      filter.type = 'bandpass';
-      filter.frequency.value = 900;
-      g.gain.setValueAtTime(0.001, now);
-      g.gain.linearRampToValueAtTime(0.14, now + 0.02);
-      g.gain.setValueAtTime(0.14, now + 0.14);
-      g.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
-      osc.connect(filter);
-      filter.connect(g);
-      g.connect(this.masterGain);
-      osc.start(now);
-      osc.stop(now + 0.23);
-    }
   }
 
   public playBrakeScreech(): void {
@@ -157,7 +157,6 @@ class SoundEngine {
     if (!ctx || !this.masterGain || this.muted) return;
     const now = ctx.currentTime;
 
-    // Low impact thud
     const osc = ctx.createOscillator();
     const g = ctx.createGain();
     osc.type = 'triangle';
@@ -170,7 +169,6 @@ class SoundEngine {
     osc.start(now);
     osc.stop(now + 0.27);
 
-    // Metallic crunch noise
     const bufLen = Math.floor(ctx.sampleRate * 0.22);
     const buf = ctx.createBuffer(1, bufLen, ctx.sampleRate);
     const ch = buf.getChannelData(0);
@@ -189,8 +187,7 @@ class SoundEngine {
     const ctx = this.ensureContext();
     if (!ctx || !this.masterGain || this.muted) return;
     const now = ctx.currentTime;
-    const notes = [880, 1318.5];
-    notes.forEach((f, idx) => {
+    for (const [idx, f] of [880, 1318.5].entries()) {
       const osc = ctx.createOscillator();
       const g = ctx.createGain();
       osc.type = 'sine';
@@ -198,29 +195,10 @@ class SoundEngine {
       g.gain.setValueAtTime(0.18, now + idx * 0.055);
       g.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.055 + 0.16);
       osc.connect(g);
-      g.connect(this.masterGain!);
+      g.connect(this.masterGain);
       osc.start(now + idx * 0.055);
       osc.stop(now + idx * 0.055 + 0.17);
-    });
-  }
-
-  public playPrediction(correct: boolean): void {
-    const ctx = this.ensureContext();
-    if (!ctx || !this.masterGain || this.muted) return;
-    const now = ctx.currentTime;
-    const freqs = correct ? [523.25, 659.25, 783.99] : [260, 210];
-    freqs.forEach((f, i) => {
-      const osc = ctx.createOscillator();
-      const g = ctx.createGain();
-      osc.type = correct ? 'triangle' : 'sawtooth';
-      osc.frequency.setValueAtTime(f, now + i * 0.075);
-      g.gain.setValueAtTime(0.16, now + i * 0.075);
-      g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.075 + 0.16);
-      osc.connect(g);
-      g.connect(this.masterGain!);
-      osc.start(now + i * 0.075);
-      osc.stop(now + i * 0.075 + 0.17);
-    });
+    }
   }
 
   public playVictory(): void {

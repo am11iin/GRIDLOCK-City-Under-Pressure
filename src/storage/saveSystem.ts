@@ -1,4 +1,4 @@
-import type { MissionId, MissionProgress, SaveDataV2, SeasonId } from '../types/game';
+import type { MissionId, MissionProgress, SaveDataV2 } from '../types/game';
 
 const STORAGE_KEY_V2 = 'gridlock_save_v2';
 const LEGACY_KEYS = ['gridlock_save_v1', 'gridlock_save', 'gridlock_progress'];
@@ -6,18 +6,19 @@ const LEGACY_KEYS = ['gridlock_save_v1', 'gridlock_save', 'gridlock_progress'];
 function emptyMissionProgress(): MissionProgress {
   return {
     completed: false,
-    bestTimeSec: null,
     stars: 0,
-    predictionCorrect: null,
-    optimalFound: false,
+    bestCost: null,
+    attempts: 0,
+    mistakes: 0,
+    masteryMetric: 0,
   };
 }
 
 export function createDefaultSave(): SaveDataV2 {
   return {
     version: 2,
-    season: 'summer',
     muted: false,
+    volume: 0.7,
     unlockedMission: 1,
     missions: {
       1: emptyMissionProgress(),
@@ -29,10 +30,6 @@ export function createDefaultSave(): SaveDataV2 {
   };
 }
 
-function isValidSeason(val: unknown): val is SeasonId {
-  return val === 'spring' || val === 'summer' || val === 'autumn' || val === 'winter';
-}
-
 function clampMissionId(val: unknown): MissionId {
   if (val === 2 || val === 3 || val === 4) return val;
   return 1;
@@ -42,12 +39,24 @@ function sanitizeMissionProgress(raw: unknown): MissionProgress {
   if (typeof raw !== 'object' || raw === null) return emptyMissionProgress();
   const obj = raw as Record<string, unknown>;
   const stars = obj.stars === 1 || obj.stars === 2 || obj.stars === 3 ? obj.stars : 0;
+  const legacyBest =
+    typeof obj.bestCost === 'number' && Number.isFinite(obj.bestCost)
+      ? obj.bestCost
+      : typeof obj.bestTimeSec === 'number' && Number.isFinite(obj.bestTimeSec)
+        ? obj.bestTimeSec
+        : null;
   return {
     completed: obj.completed === true,
-    bestTimeSec: typeof obj.bestTimeSec === 'number' && Number.isFinite(obj.bestTimeSec) ? obj.bestTimeSec : null,
     stars,
-    predictionCorrect: typeof obj.predictionCorrect === 'boolean' ? obj.predictionCorrect : null,
-    optimalFound: obj.optimalFound === true,
+    bestCost: legacyBest,
+    attempts: typeof obj.attempts === 'number' && Number.isFinite(obj.attempts) ? Math.max(0, obj.attempts) : 0,
+    mistakes: typeof obj.mistakes === 'number' && Number.isFinite(obj.mistakes) ? Math.max(0, obj.mistakes) : 0,
+    masteryMetric:
+      typeof obj.masteryMetric === 'number' && Number.isFinite(obj.masteryMetric)
+        ? Math.max(0, Math.min(100, Math.round(obj.masteryMetric)))
+        : obj.completed === true
+          ? 85
+          : 0,
   };
 }
 
@@ -65,6 +74,7 @@ function migrateLegacyIfAvailable(): SaveDataV2 | null {
             const id: MissionId = m;
             migrated.missions[id].completed = true;
             migrated.missions[id].stars = 1;
+            migrated.missions[id].masteryMetric = 75;
             if (id > maxDone) maxDone = id;
           }
         }
@@ -97,10 +107,15 @@ export function loadSave(): SaveDataV2 {
       ? parsed.missions
       : {}) as Record<string, unknown>;
 
+    const vol =
+      typeof parsed.volume === 'number' && Number.isFinite(parsed.volume)
+        ? Math.max(0, Math.min(1, parsed.volume))
+        : 0.7;
+
     return {
       version: 2,
-      season: isValidSeason(parsed.season) ? parsed.season : 'summer',
       muted: parsed.muted === true,
+      volume: vol,
       unlockedMission: clampMissionId(parsed.unlockedMission),
       missions: {
         1: sanitizeMissionProgress(rawMissions['1']),
@@ -122,20 +137,6 @@ export function persistSave(data: SaveDataV2): void {
   try {
     window.localStorage.setItem(STORAGE_KEY_V2, JSON.stringify(data));
   } catch {
-    // Storage quota or private mode; silently degrade
+    // Storage quota or private mode
   }
-}
-
-export function resetSave(): SaveDataV2 {
-  const fresh = createDefaultSave();
-  try {
-    window.localStorage.removeItem(STORAGE_KEY_V2);
-    for (const key of LEGACY_KEYS) {
-      window.localStorage.removeItem(key);
-    }
-    window.localStorage.setItem(STORAGE_KEY_V2, JSON.stringify(fresh));
-  } catch {
-    // Ignore
-  }
-  return fresh;
 }

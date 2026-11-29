@@ -1,32 +1,54 @@
-export type SeasonId = 'spring' | 'summer' | 'autumn' | 'winter';
-
 export type MissionId = 1 | 2 | 3 | 4;
 
-export type ScreenMode = 'title' | 'missions' | 'playing';
+export type ScreenMode = 'title' | 'missions' | 'playing' | 'assessment';
 
 export type RouteBranch = 'left' | 'center' | 'right';
 
-export type CarPersonality = 'selfish' | 'prudent' | 'mixed';
-
-export type CarrefourChoice = 'pass' | 'stop';
-
-export interface PredictionOption {
-  label: string;
-  sublabel?: string;
+export interface PayoffPair {
+  cost1: number; // Travel time (minutes) for Player
+  cost2: number; // Travel time (minutes) for AI
+  utility1: number; // -cost1
+  utility2: number; // -cost2
 }
 
-export interface PredictionConfig {
+export interface Strategy2x2Analysis {
+  bestResponses1: [number[], number[]];
+  bestResponses2: [number[], number[]];
+  pureNashCells: Array<{ row: number; col: number }>;
+}
+
+export interface MixedNashSolution {
+  existsInterior: boolean;
+  playerProbA: number;
+  aiProbA: number;
+  expectedUtility1: number;
+  expectedUtility2: number;
+  expectedCost1: number;
+  expectedCost2: number;
+  u1GivenAiEqRow0: number;
+  u1GivenAiEqRow1: number;
+  u2GivenPlayerEqCol0: number;
+  u2GivenPlayerEqCol1: number;
+}
+
+export interface DominanceValidation {
+  isStrictlyDominated: boolean;
+  dominatedByIndex: number | null;
+  dominatedByLabel: string | null;
+  reason: string;
+  counterExampleOpponentIdx: number | null;
+}
+
+export interface ParetoConfig {
   id: string;
-  prompt: string;
-  options: PredictionOption[];
-  correctIndex: number;
-  feedbackCorrect: string;
-  feedbackWrong: string;
-}
-
-export interface TollOption {
-  amount: number;
+  choices: ['E' | 'B', 'E' | 'B', 'E' | 'B'];
   label: string;
+  costs: [number, number, number];
+  utilities: [number, number, number];
+  totalCost: number;
+  isNash: boolean;
+  isParetoOptimal: boolean;
+  dominatedByLabels: string[];
 }
 
 export interface MissionConfig {
@@ -35,61 +57,66 @@ export interface MissionConfig {
   title: string;
   subtitle: string;
   conceptTag: string;
-  defaultSeason: SeasonId;
   branches: 2 | 3;
-  hasShortcut: boolean;
-  hasTollGate: boolean;
-  hasCrossroads: boolean;
-  isTransferChallenge: boolean;
   roadLength: number;
-  aiCount: number;
-  baseSpeedLeft: number;
-  congestionLeft: number;
-  baseSpeedRight: number;
-  congestionRight: number;
-  baseSpeedCenter?: number;
-  congestionCenter?: number;
+  aiTrafficCount: number;
+  routeLabels: string[];
+  aiLabels: string[];
+  objectiveText: string;
   targetTimeSec: number;
-  introLine: string;
-  conceptTitle: string;
-  conceptExplanation: string;
+  discoveryTitle: string;
+  discoveryExperience: string;
+  discoveryTakeaway: string;
 }
 
-export interface RoundSummary {
+export type AiProfileId =
+  | 'best_responder'
+  | 'exploiter'
+  | 'mixed_randomizer'
+  | 'express_charger'
+  | 'pareto_navigator';
+
+export interface RivalStanding {
+  id: string;
+  profile: AiProfileId;
+  profileLabel: string;
+  timeSec: number;
+  lastBranchLabel: string;
+}
+
+export interface RaceSummary {
   missionId: MissionId;
-  roundNumber: number;
   playerTimeSec: number;
-  leftAvgSec: number;
-  rightAvgSec: number;
-  centerAvgSec: number | null;
-  leftCars: number;
-  rightCars: number;
-  centerCars: number;
-  playerBranch: RouteBranch;
-  crossroadsCrashes: number;
-  crossroadsWins: number;
-  shortcutOpen: boolean;
-  tollAmount: number;
-  predictionCorrect: boolean | null;
-  isEquilibrium: boolean;
-  isOptimal: boolean;
+  aiTimeSec: number; // fastest AI rival time
+  rankPosition: number;
+  totalRacers: number;
+  playerWon: boolean;
+  playerUtility: number;
+  aiUtility: number;
+  collisions: number;
+  brakesUsed: number;
+  splitChoices: number[]; // route indices chosen at Split 1, 2, 3
+  aiSplitChoices: number[]; // consensus / lead rival choices at Split 1, 2, 3
+  rivalStandings: RivalStanding[];
   stars: 1 | 2 | 3;
-  insightHeadline: string;
-  insightBody: string;
+  masteryMetric: number;
+  statsLine: string;
+  experiencedNote: string;
 }
 
 export interface MissionProgress {
   completed: boolean;
-  bestTimeSec: number | null;
   stars: 0 | 1 | 2 | 3;
-  predictionCorrect: boolean | null;
-  optimalFound: boolean;
+  bestCost: number | null;
+  attempts: number;
+  mistakes: number;
+  masteryMetric: number;
 }
 
 export interface SaveDataV2 {
   version: 2;
-  season: SeasonId;
   muted: boolean;
+  volume: number; // 0..1
   unlockedMission: MissionId;
   missions: Record<MissionId, MissionProgress>;
   totalScore: number;
@@ -99,18 +126,9 @@ export interface LiveHudSnapshot {
   elapsedSec: number;
   speedKmh: number;
   progressPct: number;
-  playerBranch: RouteBranch | 'main';
-  congestionLevel: number; // 0..1 on current road
-  leftCars: number;
-  rightCars: number;
-  centerCars: number;
-  activeCrossroads: {
-    id: number;
-    distancePx: number;
-    rivalPersonality: CarPersonality;
-    resolved: boolean;
-    outcomeText: string | null;
-  } | null;
-  bannerMessage: string | null;
-  tollPaid: number;
+  rankPosition: number; // 1 = 1st, 2 = 2nd, etc.
+  totalRivals: number;
+  braking: boolean;
+  currentBranchLabel: string;
+  bannerText: string | null;
 }

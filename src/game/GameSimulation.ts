@@ -1,78 +1,68 @@
 import { soundEngine } from '../audio/SoundEngine';
 import type { CarColorKey } from '../engine/PixelSprites';
 import type {
-  CarPersonality,
+  AiProfileId,
   LiveHudSnapshot,
-  MissionConfig,
   MissionId,
-  RoundSummary,
-  RouteBranch,
+  RaceSummary,
+  RivalStanding,
 } from '../types/game';
-import { MISSIONS } from './missions';
 import {
-  Y_BRIDGE_END,
-  Y_BRIDGE_START,
-  Y_SPLIT_START,
-  getBranchTargetX,
-  getCrossroadsYs,
-  getMergeBounds,
-  isOnAsphalt,
+  analyzePureNash2x2,
+  buildParetoCityConfigs,
+  costToUtility,
+  solveMixedNash2x2,
+} from './gameTheoryEngine';
+import {
+  MISSION_1_MATRIX,
+  MISSION_2_MATRIX,
+  MISSION_3_MATRIX,
+  MISSIONS,
+} from './missions';
+import {
+  clamp,
+  getRouteCenterX,
+  getRouteHeadingAngle,
+  getSplitEnvelope,
+  nearestBranchAtPosition,
+  SPLIT_WINDOWS,
 } from './roadGeometry';
 
 export interface InputState {
-  up: boolean;
-  down: boolean;
   left: boolean;
   right: boolean;
-  horn: boolean;
+  down: boolean;
 }
 
-export interface PlayerCar {
+export interface CityVehicle {
+  id: string;
+  role: 'player' | 'ai' | 'ambient';
+  profile?: AiProfileId;
+  profileLabel?: string;
+  followGap: number;
+  overtakeBias: number;
+  colorKey: CarColorKey;
+  routeIdx: number;
+  laneOffset: number;
+  targetLaneOffset: number;
   x: number;
   y: number;
   vx: number;
   vy: number;
-  steerLean: number; // -1..1
-  braking: boolean;
-  hornCooldown: number;
-  hornPulse: number;
-  crashTimer: number;
-  passedToll: boolean;
-  tollPaid: number;
-}
-
-export interface AiCar {
-  id: number;
-  x: number;
-  y: number;
-  speed: number;
-  branch: RouteBranch;
-  usesShortcut: boolean;
-  laneOffset: number;
-  colorKey: CarColorKey;
-  personality: CarPersonality;
+  angle: number; // radians, 0 = straight up (+Y)
+  baseCruiseSpeed: number;
   braking: boolean;
   jammed: boolean;
-  honkFlash: number;
-}
-
-export interface CrossroadsRival {
-  id: number;
-  crossY: number;
-  x: number;
-  y: number;
-  vx: number;
-  personality: CarPersonality;
-  aiChoice: 'pass' | 'stop';
-  resolved: boolean;
-  outcomeText: string | null;
-  outcomeTimer: number;
+  finished: boolean;
+  finishTime: number | null;
+  decidedSplits: Set<number>;
+  splitChoices: number[];
 }
 
 export interface SkidMark {
   x: number;
   y: number;
-  alpha: number;
+  life: number;
 }
 
 export interface SparkParticle {
@@ -81,10 +71,10 @@ export interface SparkParticle {
   vx: number;
   vy: number;
   life: number;
-  colorType: 'spark' | 'smoke' | 'confetti';
+  colorType: 'spark' | 'dust';
 }
 
-export interface WeatherParticle {
+export interface SummerParticle {
   x: number;
   y: number;
   vx: number;
@@ -93,758 +83,933 @@ export interface WeatherParticle {
   variant: 0 | 1;
 }
 
-const AI_COLORS: readonly CarColorKey[] = ['red', 'amber', 'emerald', 'violet', 'white'];
+export interface VisualRouteHighlight {
+  routeCount: 2 | 3;
+  eliminatedPlayerRoutes: number[];
+  redRouteIdx: number | null;
+  greenRouteIdx: number | null;
+  nashRouteIndices: number[];
+  congestionByRoute: number[];
+  selectedPlayerRoute: number;
+  selectedAiRoute: number | null;
+  routeEliminationAnim: Record<number, number>;
+}
+
+interface AiProfileSpec {
+  id: string;
+  profile: AiProfileId;
+  label: string;
+  colorKey: CarColorKey;
+  startY: number;
+  laneOffset: number;
+  cruiseSpeed: number;
+  followGap: number;
+  overtakeBias: number;
+}
+
+const AI_PROFILE_SPECS: readonly AiProfileSpec[] = [
+  {
+    id: 'rival-nash',
+    profile: 'best_responder',
+    label: 'Nash Best-Responder',
+    colorKey: 'amber',
+    startY: 40,
+    laneOffset: 11,
+    cruiseSpeed: 226,
+    followGap: 24,
+    overtakeBias: 0.9,
+  },
+  {
+    id: 'rival-exploiter',
+    profile: 'exploiter',
+    label: 'Adaptive Predictor',
+    colorKey: 'red',
+    startY: 54,
+    laneOffset: -11,
+    cruiseSpeed: 222,
+    followGap: 21,
+    overtakeBias: 0.95,
+  },
+  {
+    id: 'rival-mixed',
+    profile: 'mixed_randomizer',
+    label: 'Mixed Strategist',
+    colorKey: 'violet',
+    startY: 68,
+    laneOffset: 10,
+    cruiseSpeed: 218,
+    followGap: 27,
+    overtakeBias: 0.65,
+  },
+  {
+    id: 'rival-greedy',
+    profile: 'express_charger',
+    label: 'Selfish Charger',
+    colorKey: 'white',
+    startY: 82,
+    laneOffset: -10,
+    cruiseSpeed: 214,
+    followGap: 19,
+    overtakeBias: 1.0,
+  },
+  {
+    id: 'rival-pareto',
+    profile: 'pareto_navigator',
+    label: 'Pareto Navigator',
+    colorKey: 'emerald',
+    startY: 96,
+    laneOffset: 12,
+    cruiseSpeed: 220,
+    followGap: 31,
+    overtakeBias: 0.55,
+  },
+] as const;
+
+const AMBIENT_COLORS: readonly CarColorKey[] = ['white', 'emerald', 'violet', 'red', 'amber'];
 
 export class GameSimulation {
-  public mission: MissionConfig;
-  public roundNumber: number;
-  public shortcutOpen: boolean;
-  public tollAmount: number;
-  public predictionCorrect: boolean | null;
+  public missionId: MissionId;
+  public routeCount: 2 | 3;
+  public roadLength: number;
 
-  public player: PlayerCar;
-  public aiCars: AiCar[] = [];
-  public crossroadsRivals: CrossroadsRival[] = [];
-  public skids: SkidMark[] = [];
+  public vehicles: CityVehicle[] = [];
+  public skidMarks: SkidMark[] = [];
   public sparks: SparkParticle[] = [];
-  public weather: WeatherParticle[] = [];
+  public summerParticles: SummerParticle[] = [];
+  public visual: VisualRouteHighlight;
 
-  public elapsedSec = 0;
-  public penaltySec = 0;
   public cameraY = 0;
-  public screenShake = 0;
-  public finished = false;
-  public paused = false;
+  public raceActive = true;
+  public raceCompleted = false;
+  public elapsedSec = 0;
+  public elapsedGlobal = 0;
 
-  private crossroadsCrashes = 0;
-  private crossroadsWins = 0;
-  private bannerMessage: string | null = null;
+  public currentBranchIdx = 0;
+  public collisions = 0;
+  public brakesUsed = 0;
+  public splitChoices: number[] = [];
+  public aiSplitChoices: number[] = [];
+  public splitPayoffCosts: { player: number; ai: number }[] = [];
+
+  private resolvedSplits = new Set<number>();
+  private branchSpeedFactors: number[];
+  private bannerText: string | null = null;
   private bannerTimer = 0;
-  private lastBrakingBeep = 0;
-
-  // Dynamic traffic shares computed for current configuration
-  public leftShare = 0.5;
-  public rightShare = 0.5;
-  public centerShare = 0;
-  public leftCount = 0;
-  public rightCount = 0;
-  public centerCount = 0;
+  private collisionCooldown = 0;
+  private brakeSoundCooldown = 0;
+  private skidAccum = 0;
+  private dustAccum = 0;
+  private wasBraking = false;
+  private finishTriggered = false;
+  private onRaceFinishCallback: ((summary: RaceSummary) => void) | null = null;
 
   constructor(
     missionId: MissionId,
-    roundNumber: number,
-    options: {
-      shortcutOpen: boolean;
-      tollAmount: number;
-      predictionCorrect: boolean | null;
-      viewportW: number;
-      viewportH: number;
+    viewportW: number,
+    viewportH: number,
+    callbacks?: {
+      onRaceFinish?: (summary: RaceSummary) => void;
     }
   ) {
-    this.mission = MISSIONS[missionId];
-    this.roundNumber = roundNumber;
-    this.shortcutOpen = options.shortcutOpen;
-    this.tollAmount = options.tollAmount;
-    this.predictionCorrect = options.predictionCorrect;
+    this.missionId = missionId;
+    const cfg = MISSIONS[missionId];
+    this.routeCount = cfg.branches;
+    this.roadLength = cfg.roadLength;
+    this.onRaceFinishCallback = callbacks?.onRaceFinish ?? null;
 
-    this.player = {
-      x: 0,
-      y: 65,
-      vx: 0,
-      vy: 68,
-      steerLean: 0,
-      braking: false,
-      hornCooldown: 0,
-      hornPulse: 0,
-      crashTimer: 0,
-      passedToll: false,
-      tollPaid: 0,
+    this.branchSpeedFactors = Array.from({ length: this.routeCount }, () => 1.0);
+    this.visual = {
+      routeCount: this.routeCount,
+      eliminatedPlayerRoutes: [],
+      redRouteIdx: missionId === 3 ? 2 : missionId === 4 ? 0 : null,
+      greenRouteIdx: missionId === 3 ? 1 : missionId === 4 ? 1 : null,
+      nashRouteIndices: [],
+      congestionByRoute:
+        missionId === 3
+          ? [0.42, 0.22, 0.88]
+          : missionId === 4
+            ? [0.78, 0.24]
+            : [0.32, 0.32],
+      selectedPlayerRoute: 0,
+      selectedAiRoute: 1,
+      routeEliminationAnim: {},
     };
 
-    this.cameraY = this.player.y + 70;
-    this.spawnAiTraffic();
-    this.spawnCrossroadsRivals();
-    this.initWeather(options.viewportW, options.viewportH);
-
-    this.setBanner(this.mission.introLine, 4.2);
-  }
-
-  private setBanner(msg: string, duration = 3.0): void {
-    this.bannerMessage = msg;
-    this.bannerTimer = duration;
-  }
-
-  private computeTargetBranchSplit(): { left: number; center: number; right: number; shortcutRatio: number } {
-    const m = this.mission;
-
-    if (m.id === 1) {
-      // Day 1: Greedy rush Left -> jam! Day 2+: Nash equilibrium (~53% Left / 47% Right)
-      if (this.roundNumber === 1) {
-        return { left: 0.84, center: 0, right: 0.16, shortcutRatio: 0 };
-      }
-      return { left: 0.535, center: 0, right: 0.465, shortcutRatio: 0 };
-    }
-
-    if (m.id === 2) {
-      if (m.hasShortcut && this.shortcutOpen) {
-        // Braess's paradox: almost all selfish cars pile into Left -> Bridge -> Right
-        return { left: 0.92, center: 0, right: 0.08, shortcutRatio: 0.96 };
-      }
-      // Without shortcut: smooth 50/50 split
-      return { left: 0.5, center: 0, right: 0.5, shortcutRatio: 0 };
-    }
-
-    if (m.id === 3) {
-      // Pigou's example + toll gate on Left Express
-      if (this.tollAmount <= 1) {
-        return { left: 0.9, center: 0, right: 0.1, shortcutRatio: 0 };
-      }
-      if (this.tollAmount <= 8) {
-        // Smart toll -> exact Social Optimum 50/50!
-        return { left: 0.5, center: 0, right: 0.5, shortcutRatio: 0 };
-      }
-      // Steep toll scares almost everyone onto Right Avenue
-      return { left: 0.1, center: 0, right: 0.9, shortcutRatio: 0 };
-    }
-
-    // Mission 4 (3 branches + shortcut + toll)
-    if (this.shortcutOpen) {
-      // Braess trap active!
-      return { left: 0.78, center: 0.12, right: 0.1, shortcutRatio: 0.9 };
-    }
-    if (this.tollAmount >= 4 && this.tollAmount <= 8) {
-      // Optimal 3-way balance
-      return { left: 0.34, center: 0.32, right: 0.34, shortcutRatio: 0 };
-    }
-    if (this.tollAmount > 8) {
-      return { left: 0.08, center: 0.46, right: 0.46, shortcutRatio: 0 };
-    }
-    // Bridge closed, $0 free toll -> Left overloaded
-    return { left: 0.66, center: 0.2, right: 0.14, shortcutRatio: 0 };
-  }
-
-  private spawnAiTraffic(): void {
-    const split = this.computeTargetBranchSplit();
-    const total = this.mission.aiCount;
-    const leftNum = Math.round(total * split.left);
-    const centerNum = this.mission.branches === 3 ? Math.round(total * split.center) : 0;
-    const rightNum = Math.max(0, total - leftNum - centerNum);
-
-    this.leftCount = leftNum;
-    this.centerCount = centerNum;
-    this.rightCount = rightNum;
-    this.leftShare = leftNum / Math.max(1, total);
-    this.centerShare = centerNum / Math.max(1, total);
-    this.rightShare = rightNum / Math.max(1, total);
-
-    this.aiCars = [];
-    for (let i = 0; i < total; i++) {
-      let branch: RouteBranch = 'right';
-      if (i < leftNum) branch = 'left';
-      else if (i < leftNum + centerNum) branch = 'center';
-
-      const usesShortcut =
-        branch === 'left' &&
-        this.mission.hasShortcut &&
-        this.shortcutOpen &&
-        Math.random() < split.shortcutRatio;
-
-      // Spread AI cars ahead and slightly behind the player across the road corridor
-      const y = 130 + (i / total) * (this.mission.roadLength - 260) + (Math.random() - 0.5) * 40;
-      const lanePick = i % 2 === 0 ? -13 : 13;
-      const laneOffset = lanePick + (Math.random() - 0.5) * 4;
-      const targetX = this.computeAiTargetX(y, branch, usesShortcut, laneOffset);
-
-      const personality: CarPersonality =
-        i % 3 === 0 ? 'selfish' : i % 3 === 1 ? 'prudent' : 'mixed';
-
-      this.aiCars.push({
-        id: i + 1,
-        x: targetX,
-        y,
-        speed: 90,
-        branch,
-        usesShortcut,
-        laneOffset,
-        colorKey: AI_COLORS[i % AI_COLORS.length]!,
-        personality,
-        braking: false,
-        jammed: false,
-        honkFlash: 0,
-      });
-    }
-  }
-
-  private spawnCrossroadsRivals(): void {
-    const crossYs = getCrossroadsYs(this.mission);
-    this.crossroadsRivals = crossYs.map((cy, idx) => {
-      const personality: CarPersonality =
-        this.mission.id === 4
-          ? 'mixed'
-          : idx === 0
-            ? 'prudent'
-            : 'selfish';
-      const aiChoice: 'pass' | 'stop' =
-        personality === 'prudent'
-          ? 'stop'
-          : personality === 'selfish'
-            ? 'pass'
-            : Math.random() < 0.5
-              ? 'pass'
-              : 'stop';
-
-      const fromLeft = idx % 2 === 0;
-      return {
-        id: idx + 1,
-        crossY: cy,
-        x: fromLeft ? -210 : 210,
-        y: cy + (fromLeft ? 8 : -8),
-        vx: fromLeft ? 78 : -78,
-        personality,
-        aiChoice,
-        resolved: false,
-        outcomeText: null,
-        outcomeTimer: 0,
-      };
-    });
+    this.initWeather(viewportW, viewportH);
+    this.spawnGrid();
+    this.showBanner(`GO! ${cfg.conceptTag.toUpperCase()} — RACE THE PACK!`, 2.6);
   }
 
   private initWeather(w: number, h: number): void {
-    this.weather = [];
-    for (let i = 0; i < 42; i++) {
-      this.weather.push({
-        x: Math.random() * w,
-        y: Math.random() * h,
-        vx: -14 - Math.random() * 18,
-        vy: 18 + Math.random() * 28,
-        size: Math.random() > 0.65 ? 2 : 1,
-        variant: Math.random() > 0.5 ? 1 : 0,
+    const safeW = Math.max(360, w);
+    const safeH = Math.max(240, h);
+    this.summerParticles = [];
+    for (let i = 0; i < 28; i++) {
+      this.summerParticles.push({
+        x: Math.random() * safeW,
+        y: Math.random() * safeH,
+        vx: -10 - Math.random() * 14,
+        vy: 12 + Math.random() * 18,
+        size: i % 4 === 0 ? 2 : 1,
+        variant: (i % 2) as 0 | 1,
       });
     }
   }
 
-  private computeAiTargetX(
-    y: number,
-    branch: RouteBranch,
-    usesShortcut: boolean,
-    laneOffset: number
-  ): number {
-    if (usesShortcut && this.shortcutOpen) {
-      if (y >= Y_BRIDGE_START && y <= Y_BRIDGE_END) {
-        const t = (y - Y_BRIDGE_START) / (Y_BRIDGE_END - Y_BRIDGE_START);
-        const startX = this.mission.branches === 3 ? -124 : -96;
-        const endX = this.mission.branches === 3 ? 124 : 96;
-        return startX + (endX - startX) * t + laneOffset * 0.45;
-      }
-      if (y > Y_BRIDGE_END) {
-        return getBranchTargetX(y, 'right', {
-          mission: this.mission,
-          shortcutOpen: this.shortcutOpen,
-        }) + laneOffset;
-      }
-    }
-    return getBranchTargetX(y, branch, {
-      mission: this.mission,
-      shortcutOpen: this.shortcutOpen,
-    }) + laneOffset;
+  private showBanner(text: string, durationSec = 2.6): void {
+    this.bannerText = text;
+    this.bannerTimer = durationSec;
   }
 
-  /**
-   * Computes local branch speed limit & congestion slowdown at any (x, y).
-   * Directly implements the Nash / Braess / Pigou travel time models.
-   */
-  public getSegmentSpeedLimit(branch: RouteBranch | 'main', y: number): {
-    limit: number;
-    congestion: number;
-  } {
-    const m = this.mission;
-    const { mergeStart } = getMergeBounds(m);
+  private spawnGrid(): void {
+    this.vehicles = [];
+    const cfg = MISSIONS[this.missionId];
 
-    if (branch === 'main' || y < Y_SPLIT_START || y > mergeStart + 60) {
-      return { limit: 158, congestion: 0.15 };
-    }
-
-    if (m.id === 2) {
-      // Braess diamond!
-      const shortcutActiveShare = this.shortcutOpen ? this.leftShare * 0.94 : 0;
-      const shareLeftTop = this.leftShare;
-      const shareRightBottom = this.rightShare + shortcutActiveShare;
-
-      if (branch === 'left') {
-        if (y < Y_BRIDGE_START) {
-          const limit = Math.max(46, m.baseSpeedLeft - m.congestionLeft * shareLeftTop);
-          return { limit, congestion: Math.min(1, shareLeftTop * 1.1) };
-        }
-        // Long scenic Left Bottom detour
-        return { limit: 64, congestion: 0.1 };
-      }
-      // Right branch
-      if (y < Y_BRIDGE_END) {
-        // Long scenic Right Top detour
-        return { limit: 64, congestion: 0.1 };
-      }
-      const limit = Math.max(46, m.baseSpeedRight - m.congestionRight * Math.min(1, shareRightBottom));
-      return { limit, congestion: Math.min(1, shareRightBottom * 1.1) };
-    }
-
-    if (branch === 'left') {
-      const limit = Math.max(46, m.baseSpeedLeft - m.congestionLeft * this.leftShare);
-      return { limit, congestion: Math.min(1, this.leftShare * 1.15) };
-    }
-
-    if (branch === 'center' && m.baseSpeedCenter !== undefined && m.congestionCenter !== undefined) {
-      const limit = Math.max(58, m.baseSpeedCenter - m.congestionCenter * this.centerShare);
-      return { limit, congestion: Math.min(1, this.centerShare * 1.1) };
-    }
-
-    // Right branch
-    if (m.id === 4) {
-      const effectiveRight = this.rightShare + (this.shortcutOpen ? this.leftShare * 0.72 : 0);
-      const limit = Math.max(46, m.baseSpeedRight - m.congestionRight * Math.min(1, effectiveRight));
-      return { limit, congestion: Math.min(1, effectiveRight * 1.1) };
-    }
-
-    const limit = Math.max(66, m.baseSpeedRight - m.congestionRight * this.rightShare);
-    return { limit, congestion: Math.min(1, this.rightShare * 0.8) };
-  }
-
-  public step(dtRaw: number, input: InputState, viewportW: number, viewportH: number): void {
-    if (this.paused || this.finished) {
-      soundEngine.updateEngine(0, false);
-      return;
-    }
-
-    // Check if near active unresolved crossroads -> slight dramatic focus slowdown (bullet-time)
-    const activeCross = this.getActiveCrossroads();
-    const timeScale = activeCross && !activeCross.resolved ? 0.58 : 1.0;
-    const dt = Math.min(dtRaw, 0.05) * timeScale;
-
-    this.elapsedSec += dtRaw; // real trip clock keeps ticking naturally!
-
-    if (this.bannerTimer > 0) {
-      this.bannerTimer -= dtRaw;
-      if (this.bannerTimer <= 0) this.bannerMessage = null;
-    }
-    if (this.screenShake > 0) {
-      this.screenShake = Math.max(0, this.screenShake - dtRaw * 16);
-    }
-
-    // Update weather
-    for (const wp of this.weather) {
-      wp.x += wp.vx * dtRaw;
-      wp.y += wp.vy * dtRaw;
-      if (wp.x < 0) wp.x += viewportW;
-      if (wp.y > viewportH) {
-        wp.y -= viewportH;
-        wp.x = Math.random() * viewportW;
-      }
-    }
-
-    // Check asphalt & current branch
-    const roadCheck = isOnAsphalt(this.player.x, this.player.y, {
-      mission: this.mission,
-      shortcutOpen: this.shortcutOpen,
+    // 1. Player car in the starting grid
+    const startCenterX = getRouteCenterX(0, this.routeCount, 30, this.roadLength);
+    this.vehicles.push({
+      id: 'player',
+      role: 'player',
+      followGap: 20,
+      overtakeBias: 1,
+      colorKey: 'player',
+      routeIdx: 0,
+      laneOffset: -11,
+      targetLaneOffset: -11,
+      x: startCenterX - 11,
+      y: 30,
+      vx: 0,
+      vy: 118,
+      angle: 0,
+      baseCruiseSpeed: 254,
+      braking: false,
+      jammed: false,
+      finished: false,
+      finishTime: null,
+      decidedSplits: new Set<number>(),
+      splitChoices: [],
     });
-    const segInfo = this.getSegmentSpeedLimit(roadCheck.nearestBranch, this.player.y);
 
-    // Off-road grass slowdown!
-    const surfaceMaxSpeed = roadCheck.onRoad ? segInfo.limit : 58;
-
-    // ── Player Controls (Q, Z, S, D or Arrow Keys) ──────────────────
-    const accel = 310;
-    const brakePower = 320;
-    const drag = 70;
-
-    if (input.up) {
-      this.player.vy = Math.min(surfaceMaxSpeed, this.player.vy + accel * dt);
-      this.player.braking = false;
-    } else if (input.down) {
-      this.player.vy = Math.max(-25, this.player.vy - brakePower * dt);
-      this.player.braking = true;
-      if (this.player.vy > 75 && this.elapsedSec - this.lastBrakingBeep > 0.65) {
-        soundEngine.playBrakeScreech();
-        this.lastBrakingBeep = this.elapsedSec;
-      }
-    } else {
-      this.player.braking = false;
-      if (this.player.vy > surfaceMaxSpeed) {
-        this.player.vy = Math.max(surfaceMaxSpeed, this.player.vy - 150 * dt);
-      } else if (this.player.vy > 28) {
-        this.player.vy = Math.max(28, this.player.vy - drag * 0.45 * dt);
-      } else if (this.player.vy < 0) {
-        this.player.vy = Math.min(0, this.player.vy + drag * dt);
-      }
-    }
-
-    const steerAccel = 540;
-    const maxVx = 135;
-    if (input.left && !input.right) {
-      this.player.vx = Math.max(-maxVx, this.player.vx - steerAccel * dt);
-      this.player.steerLean = Math.max(-1, this.player.steerLean - dt * 7);
-    } else if (input.right && !input.left) {
-      this.player.vx = Math.min(maxVx, this.player.vx + steerAccel * dt);
-      this.player.steerLean = Math.min(1, this.player.steerLean + dt * 7);
-    } else {
-      this.player.vx *= Math.pow(0.001, dt);
-      if (Math.abs(this.player.vx) < 2) this.player.vx = 0;
-      this.player.steerLean *= Math.pow(0.01, dt);
-    }
-
-    // Horn
-    if (this.player.hornCooldown > 0) this.player.hornCooldown -= dtRaw;
-    if (this.player.hornPulse > 0) this.player.hornPulse -= dtRaw * 2.5;
-    if (input.horn && this.player.hornCooldown <= 0) {
-      this.player.hornCooldown = 0.45;
-      this.player.hornPulse = 1;
-      soundEngine.playHorn();
-      for (const ai of this.aiCars) {
-        if (Math.hypot(ai.x - this.player.x, ai.y - this.player.y) < 75) {
-          ai.honkFlash = 0.8;
-        }
-      }
-    }
-
-    if (this.player.crashTimer > 0) this.player.crashTimer -= dtRaw;
-
-    // Move player
-    this.player.x += this.player.vx * dt;
-    this.player.y += this.player.vy * dt;
-
-    // Keep within outer world bounds
-    this.player.x = Math.max(-195, Math.min(195, this.player.x));
-    this.player.y = Math.max(20, this.player.y);
-
-    // Smooth arcade curb guardrails along current road corridor (unless on cross street or shortcut bridge)
-    const afterCheck = isOnAsphalt(this.player.x, this.player.y, {
-      mission: this.mission,
-      shortcutOpen: this.shortcutOpen,
-    });
-    const onShortcutZone =
-      this.mission.hasShortcut &&
-      this.shortcutOpen &&
-      this.player.y >= Y_BRIDGE_START - 20 &&
-      this.player.y <= Y_BRIDGE_END + 20;
-    if (!afterCheck.onRoad && !onShortcutZone) {
-      const limitEdge = afterCheck.corridorHalfWidth - 6;
-      const dx = this.player.x - afterCheck.corridorCenterX;
-      if (Math.abs(dx) > limitEdge) {
-        this.player.x = afterCheck.corridorCenterX + Math.sign(dx) * limitEdge;
-        this.player.vx = 0;
-      }
-    }
-
-    // Skid marks when braking fast or sharp swerve
-    if ((this.player.braking && this.player.vy > 48) || Math.abs(this.player.vx) > 85) {
-      if (Math.random() < 0.7) {
-        this.skids.push({ x: this.player.x - 4, y: this.player.y - 7, alpha: 1 });
-        this.skids.push({ x: this.player.x + 4, y: this.player.y - 7, alpha: 1 });
-        if (this.skids.length > 90) this.skids.splice(0, 2);
-      }
-    }
-
-    // Check Toll Gate crossing on Left Branch!
-    const tollY = 720;
-    if (
-      this.mission.hasTollGate &&
-      this.tollAmount > 0 &&
-      !this.player.passedToll &&
-      this.player.y >= tollY &&
-      this.player.x < -30
-    ) {
-      this.player.passedToll = true;
-      this.player.tollPaid = this.tollAmount;
-      soundEngine.playTollPing();
-      this.setBanner(`Paid $${this.tollAmount} Express Toll — enjoy smoother lanes!`, 2.6);
-    }
-
-    // ── Update AI Cars ──────────────────────────────────────────────
-    for (let i = 0; i < this.aiCars.length; i++) {
-      const car = this.aiCars[i]!;
-      const aiSeg = this.getSegmentSpeedLimit(car.branch, car.y);
-      let desired = aiSeg.limit * (0.94 + (car.id % 5) * 0.025);
-
-      // Check car directly ahead in same lane -> maintain spacing & show brake lights!
-      let blockedAhead = false;
-      for (let j = 0; j < this.aiCars.length; j++) {
-        if (i === j) continue;
-        const other = this.aiCars[j]!;
-        const dy = other.y - car.y;
-        if (dy > 0 && dy < 32 && Math.abs(other.x - car.x) < 12) {
-          desired = Math.min(desired, other.speed * 0.85);
-          if (dy < 25) blockedAhead = true;
-        }
-      }
-      // Also brake if player is directly in front
-      const dyPlayer = this.player.y - car.y;
-      if (dyPlayer > 0 && dyPlayer < 30 && Math.abs(this.player.x - car.x) < 12) {
-        desired = Math.min(desired, Math.max(10, this.player.vy * 0.9));
-        blockedAhead = true;
-      }
-
-      car.braking = blockedAhead || car.speed > desired + 12;
-      car.jammed = aiSeg.congestion > 0.65 || desired < 78;
-      car.speed += (desired - car.speed) * Math.min(1, dt * 4);
-      car.y += car.speed * dt;
-
-      if (car.honkFlash > 0) car.honkFlash -= dtRaw;
-
-      // Smooth steering toward branch lane center
-      const targetX = this.computeAiTargetX(car.y, car.branch, car.usesShortcut, car.laneOffset);
-      car.x += (targetX - car.x) * Math.min(1, dt * 4.5);
-
-      // Loop AI cars seamlessly back to start if they finish before player
-      if (car.y > this.mission.roadLength + 60) {
-        car.y = 40 + (car.id % 7) * 14;
-        car.x = this.computeAiTargetX(car.y, car.branch, car.usesShortcut, car.laneOffset);
-      }
-
-      // Soft player-AI collision physics
-      if (
-        Math.abs(car.x - this.player.x) < 9.5 &&
-        Math.abs(car.y - this.player.y) < 16.5 &&
-        this.player.crashTimer <= 0
-      ) {
-        const pushX = this.player.x >= car.x ? 1 : -1;
-        this.player.vx = pushX * 80;
-        this.player.vy = Math.max(24, this.player.vy * 0.55);
-        this.player.crashTimer = 0.45;
-        this.screenShake = 4;
-        soundEngine.playCrash();
-        this.spawnCrashSparks((this.player.x + car.x) / 2, (this.player.y + car.y) / 2);
-      }
-    }
-
-    // ── Update Crossroads Rivals (Jeu du Carrefour) ─────────────────
-    for (const rival of this.crossroadsRivals) {
-      if (rival.outcomeTimer > 0) rival.outcomeTimer -= dtRaw;
-
-      const distY = rival.crossY - this.player.y;
-      // Rival drives horizontally across when player approaches within 220px
-      if (distY < 220 && distY > -110) {
-        const approachingCenter = Math.abs(rival.x) > 18;
-        if (rival.aiChoice === 'stop' && approachingCenter && Math.abs(rival.x) < 72 && !rival.resolved) {
-          // Prudent AI brakes politely before intersection!
-          rival.vx *= Math.pow(0.02, dt);
-        } else {
-          rival.x += rival.vx * dt;
-        }
-      }
-
-      // Resolve intersection standoff right as player reaches crossY!
-      if (!rival.resolved && Math.abs(this.player.y - rival.crossY) < 16) {
-        rival.resolved = true;
-        const playerChoice = this.player.vy >= 56 ? 'pass' : 'stop';
-
-        if (playerChoice === 'pass' && rival.aiChoice === 'pass') {
-          // (P, P) Crash!
-          this.crossroadsCrashes++;
-          this.penaltySec += 4.0;
-          this.player.vy = 18;
-          this.player.crashTimer = 0.7;
-          this.screenShake = 8;
-          rival.outcomeText = 'CRASH! Both passed (-4s)';
-          rival.outcomeTimer = 2.8;
-          soundEngine.playCrash();
-          this.spawnCrashSparks(this.player.x, rival.crossY);
-          this.setBanner('CROSSROADS CRASH! Both tried to pass (+4s penalty)', 2.8);
-        } else if (playerChoice === 'pass' && rival.aiChoice === 'stop') {
-          // (P, S) Clean win!
-          this.crossroadsWins++;
-          this.player.vy = Math.min(185, this.player.vy + 25);
-          rival.outcomeText = 'CLEAN PASS! Rival yielded';
-          rival.outcomeTimer = 2.4;
-          soundEngine.playTollPing();
-          this.setBanner('Nice read! Rival yielded — you zipped through!', 2.3);
-        } else if (playerChoice === 'stop' && rival.aiChoice === 'pass') {
-          // (S, P) Safe polite yield!
-          this.crossroadsWins++;
-          rival.outcomeText = 'SAFE YIELD! Rival passed';
-          rival.outcomeTimer = 2.4;
-          this.setBanner('Smart yield! You avoided a nasty collision.', 2.2);
-        } else {
-          // (S, S) Stalemate!
-          this.penaltySec += 1.2;
-          rival.outcomeText = 'BOTH STOPPED! Hesitation (-1s)';
-          rival.outcomeTimer = 2.4;
-          soundEngine.playHorn();
-          this.setBanner('Awkward standoff — both of you braked!', 2.2);
-        }
-      }
-    }
-
-    // ── Update Sparks & Skid Fades ──────────────────────────────────
-    for (let i = this.sparks.length - 1; i >= 0; i--) {
-      const s = this.sparks[i]!;
-      s.x += s.vx * dtRaw;
-      s.y += s.vy * dtRaw;
-      s.life -= dtRaw * 2.2;
-      if (s.life <= 0) this.sparks.splice(i, 1);
-    }
-    for (const sk of this.skids) {
-      sk.alpha = Math.max(0.18, sk.alpha - dtRaw * 0.08);
-    }
-
-    // Smooth camera follow ahead of player car
-    const targetCamY = this.player.y + 68;
-    this.cameraY += (targetCamY - this.cameraY) * Math.min(1, dtRaw * 8);
-
-    // Update synthesized Web Audio engine rumble!
-    soundEngine.updateEngine(this.player.vy / 170, input.up || this.player.vy > 30);
-
-    // Check Finish Line!
-    if (this.player.y >= this.mission.roadLength) {
-      this.finished = true;
-      soundEngine.stopEngine();
-      soundEngine.playVictory();
-    }
-  }
-
-  private spawnCrashSparks(x: number, y: number): void {
-    for (let i = 0; i < 18; i++) {
-      const ang = Math.random() * Math.PI * 2;
-      const spd = 25 + Math.random() * 85;
-      this.sparks.push({
-        x,
-        y,
-        vx: Math.cos(ang) * spd,
-        vy: Math.sin(ang) * spd,
-        life: 0.7 + Math.random() * 0.4,
-        colorType: 'spark',
+    // 2. N = 5 Profiled AI Competitors distributed organically across the pack
+    for (const spec of AI_PROFILE_SPECS) {
+      const cx = getRouteCenterX(0, this.routeCount, spec.startY, this.roadLength);
+      const initialBranch = this.pickProfileSplitBranch(spec.profile, 0, true);
+      this.vehicles.push({
+        id: spec.id,
+        role: 'ai',
+        profile: spec.profile,
+        profileLabel: spec.label,
+        followGap: spec.followGap,
+        overtakeBias: spec.overtakeBias,
+        colorKey: spec.colorKey,
+        routeIdx: initialBranch,
+        laneOffset: spec.laneOffset,
+        targetLaneOffset: spec.laneOffset,
+        x: cx + spec.laneOffset,
+        y: spec.startY,
+        vx: 0,
+        vy: 116 + (spec.cruiseSpeed % 12),
+        angle: 0,
+        baseCruiseSpeed: spec.cruiseSpeed,
+        braking: false,
+        jammed: false,
+        finished: false,
+        finishTime: null,
+        decidedSplits: new Set<number>(),
+        splitChoices: [],
       });
     }
+
+    // 3. Regular civilian highway commuters making traffic rich, dynamic, and realistic
+    const count = cfg.aiTrafficCount;
+    const minY = 215;
+    const maxY = this.roadLength - 160;
+    const span = maxY - minY;
+
+    for (let i = 0; i < count; i++) {
+      const yPos = minY + (span * (i + 0.3)) / count;
+      let branch = i % this.routeCount;
+      if (this.missionId === 3 && i % 4 === 2) {
+        branch = 2; // R3 Tunnel draws stubborn bottlenecks
+      }
+      if (this.missionId === 4 && i % 4 !== 3) {
+        branch = 0; // Expressway E attracts selfish rush-hour traffic
+      }
+
+      const subLane = (i % 2 === 0 ? -1 : 1) * (this.routeCount === 3 ? 7 : 10);
+      const cx = getRouteCenterX(branch, this.routeCount, yPos, this.roadLength);
+      const slowDominated = this.missionId === 3 && branch === 2;
+      const slowExpress = this.missionId === 4 && branch === 0;
+      const baseSpeed = slowDominated ? 74 : slowExpress ? 96 : 108 + (i % 5) * 14;
+
+      this.vehicles.push({
+        id: `amb-${i}`,
+        role: 'ambient',
+        followGap: 26 + (i % 3) * 5,
+        overtakeBias: i % 3 === 0 ? 0.6 : 0.15,
+        colorKey: slowDominated ? 'red' : AMBIENT_COLORS[i % AMBIENT_COLORS.length]!,
+        routeIdx: branch,
+        laneOffset: subLane,
+        targetLaneOffset: subLane,
+        x: cx + subLane,
+        y: yPos,
+        vx: 0,
+        vy: baseSpeed * 0.92,
+        angle: getRouteHeadingAngle(branch, this.routeCount, yPos, this.roadLength),
+        baseCruiseSpeed: baseSpeed,
+        braking: slowDominated,
+        jammed: slowDominated,
+        finished: false,
+        finishTime: null,
+        decidedSplits: new Set<number>([0, 1, 2]),
+        splitChoices: [],
+      });
+    }
+
+    this.cameraY = 0;
   }
 
-  public getActiveCrossroads(): CrossroadsRival | null {
-    for (const r of this.crossroadsRivals) {
-      const d = r.crossY - this.player.y;
-      if (d > -20 && d < 165) return r;
-    }
-    return null;
+  public getPlayer(): CityVehicle {
+    return this.vehicles[0]!;
+  }
+
+  private getMissionLabel(): string {
+    const labels = MISSIONS[this.missionId].routeLabels;
+    return labels[this.currentBranchIdx] ?? `Route ${this.currentBranchIdx + 1}`;
   }
 
   public getHudSnapshot(): LiveHudSnapshot {
-    const road = isOnAsphalt(this.player.x, this.player.y, {
-      mission: this.mission,
-      shortcutOpen: this.shortcutOpen,
-    });
-    const seg = this.getSegmentSpeedLimit(road.nearestBranch, this.player.y);
-    const active = this.getActiveCrossroads();
+    const player = this.getPlayer();
+    const progressPct = Math.round(clamp(player.y / this.roadLength, 0, 1) * 100);
+    const speedKmh = Math.round(clamp((player.vy / 255) * 195, 0, 210));
+
+    const racers = this.vehicles.filter((v) => v.role === 'player' || v.role === 'ai');
+    let rank = 1;
+    for (const r of racers) {
+      if (r.role !== 'player' && r.y > player.y) {
+        rank++;
+      }
+    }
+
     return {
-      elapsedSec: this.elapsedSec + this.penaltySec,
-      speedKmh: Math.max(0, Math.round(this.player.vy * 0.72)),
-      progressPct: Math.max(0, Math.min(100, Math.round((this.player.y / this.mission.roadLength) * 100))),
-      playerBranch: road.nearestBranch,
-      congestionLevel: seg.congestion,
-      leftCars: this.leftCount,
-      rightCars: this.rightCount,
-      centerCars: this.centerCount,
-      activeCrossroads: active
-        ? {
-            id: active.id,
-            distancePx: Math.max(0, Math.round(active.crossY - this.player.y)),
-            rivalPersonality: active.personality,
-            resolved: active.resolved,
-            outcomeText: active.outcomeText,
-          }
-        : null,
-      bannerMessage: this.bannerMessage,
-      tollPaid: this.player.tollPaid,
+      elapsedSec: this.elapsedSec,
+      speedKmh,
+      progressPct,
+      rankPosition: rank,
+      totalRivals: racers.length,
+      braking: player.braking,
+      currentBranchLabel: this.getMissionLabel(),
+      bannerText: this.bannerText,
     };
   }
 
-  public buildRoundSummary(): RoundSummary {
-    const totalTime = Number((this.elapsedSec + this.penaltySec).toFixed(1));
-    const leftInfo = this.getSegmentSpeedLimit('left', 900);
-    const rightInfo = this.getSegmentSpeedLimit('right', 900);
-    const centerInfo = this.mission.branches === 3 ? this.getSegmentSpeedLimit('center', 900) : null;
+  public step(dtRaw: number, input: InputState, viewportW: number, viewportH: number): void {
+    const dt = Math.min(0.05, Math.max(0.001, dtRaw));
+    this.elapsedGlobal += dt;
 
-    // Approximate full route times for comparison
-    const branchDist = this.mission.roadLength - 900;
-    const leftAvg = Number((7.2 + branchDist / leftInfo.limit).toFixed(1));
-    const rightAvg = Number((7.2 + branchDist / rightInfo.limit).toFixed(1));
-    const centerAvg = centerInfo ? Number((7.2 + branchDist / centerInfo.limit).toFixed(1)) : null;
+    if (this.bannerTimer > 0) {
+      this.bannerTimer = Math.max(0, this.bannerTimer - dt);
+      if (this.bannerTimer === 0) this.bannerText = null;
+    }
+    if (this.collisionCooldown > 0) this.collisionCooldown = Math.max(0, this.collisionCooldown - dt);
+    if (this.brakeSoundCooldown > 0) {
+      this.brakeSoundCooldown = Math.max(0, this.brakeSoundCooldown - dt);
+    }
 
-    // Detect player's predominant branch choice (from mid-road position)
-    const playerBranch: RouteBranch =
-      this.player.x < -38 ? 'left' : this.player.x > 38 ? 'right' : this.mission.branches === 3 ? 'center' : 'right';
+    for (const rIdx of this.visual.eliminatedPlayerRoutes) {
+      const cur = this.visual.routeEliminationAnim[rIdx] ?? 0;
+      if (cur < 1) {
+        this.visual.routeEliminationAnim[rIdx] = Math.min(1, cur + dt * 1.4);
+      }
+    }
 
-    let isEquilibrium = false;
-    let isOptimal = false;
-    let insightHeadline = '';
-    let insightBody = '';
+    const safeW = Math.max(360, viewportW);
+    const safeH = Math.max(240, viewportH);
+    for (const wp of this.summerParticles) {
+      wp.x += wp.vx * dt;
+      wp.y += wp.vy * dt;
+      if (wp.y > safeH) {
+        wp.y = -3;
+        wp.x = Math.random() * safeW;
+      }
+      if (wp.x < -3) wp.x = safeW + 2;
+    }
 
-    if (this.mission.id === 1) {
-      isEquilibrium = this.roundNumber >= 2;
-      isOptimal = this.roundNumber >= 2;
-      insightHeadline =
-        this.roundNumber === 1
-          ? 'Morning 1 Jammed — Cars Rushed Left!'
-          : 'Nash Equilibrium Reached!';
-      insightBody =
-        this.roundNumber === 1
-          ? `84% of drivers piled onto the shiny Left Express (${leftAvg}s), while Right Boulevard cruised (${rightAvg}s)! Next round, watch drivers adapt.`
-          : `Both roads balanced to nearly identical speeds (~${leftAvg}s vs ~${rightAvg}s). Neither lane offers a shortcut anymore — nobody gains by switching alone!`;
-    } else if (this.mission.id === 2) {
-      isOptimal = !this.shortcutOpen;
-      isEquilibrium = true;
-      insightHeadline = this.shortcutOpen
-        ? "Braess's Paradox in Action!"
-        : 'Shortcut Closed — City Flows Smoothly!';
-      insightBody = this.shortcutOpen
-        ? 'Every rational driver chased the new shortcut bridge, overloading BOTH bottlenecks. Adding a road made everyone slower!'
-        : 'By closing that tempting bridge, drivers split 50/50 again and everybody arrived significantly faster!';
-    } else if (this.mission.id === 3) {
-      isOptimal = this.tollAmount >= 4 && this.tollAmount <= 8;
-      isEquilibrium = true;
-      insightHeadline = isOptimal
-        ? 'Social Optimum Achieved!'
-        : this.tollAmount === 0
-          ? 'Selfish Gridlock (Price of Anarchy)'
-          : 'Toll Too High — Underused Highway!';
-      insightBody = isOptimal
-        ? `Your $${this.tollAmount} toll nudged half the cars onto Right Avenue, eliminating the bottleneck for everyone! (${this.crossroadsWins} smart intersection reads!)`
-        : this.tollAmount === 0
-          ? 'With $0 toll, selfish drivers jammed Left Express even though splitting 50/50 saves time for the city. Try the $6 Smart Toll!'
-          : 'A $14 toll pushed almost everyone off the highway, leaving the fast lanes empty and crowding the side road.';
+    for (let i = this.sparks.length - 1; i >= 0; i--) {
+      const sp = this.sparks[i]!;
+      sp.x += sp.vx * dt;
+      sp.y += sp.vy * dt;
+      sp.life -= dt * (sp.colorType === 'dust' ? 1.8 : 2.3);
+      if (sp.life <= 0) this.sparks.splice(i, 1);
+    }
+    for (let i = this.skidMarks.length - 1; i >= 0; i--) {
+      const sk = this.skidMarks[i]!;
+      sk.life -= dt * 0.45;
+      if (sk.life <= 0) this.skidMarks.splice(i, 1);
+    }
+
+    if (!this.raceActive || this.raceCompleted) return;
+    this.elapsedSec += dt;
+
+    const player = this.getPlayer();
+    const nearest = nearestBranchAtPosition(player.x, player.y, this.routeCount, this.roadLength);
+    this.currentBranchIdx = nearest.branchIdx;
+    this.visual.selectedPlayerRoute = nearest.branchIdx;
+    player.routeIdx = nearest.branchIdx;
+
+    // 1. Live congestion calculation from local traffic density ahead of player
+    this.updateLiveBranchCongestion(player.y);
+
+    // 2. Evaluate Game Theory split feedback as player crosses decision point
+    const progressT = clamp(player.y / this.roadLength, 0, 1);
+    for (const sw of SPLIT_WINDOWS) {
+      if (!this.resolvedSplits.has(sw.id) && progressT >= sw.decisionT) {
+        this.resolvedSplits.add(sw.id);
+        this.resolvePlayerSplitFeedback(sw.id, nearest.branchIdx);
+      }
+    }
+
+    // 3. Player physics: Automatic Acceleration + Left/Right Steering + Down Tight Brakes
+    const braking = input.down;
+    player.braking = braking;
+    if (braking && !this.wasBraking) {
+      this.brakesUsed++;
+      if (this.brakeSoundCooldown <= 0) {
+        soundEngine.playBrakeScreech();
+        this.brakeSoundCooldown = 0.25;
+      }
+    }
+    this.wasBraking = braking;
+
+    const branchFactor = this.branchSpeedFactors[nearest.branchIdx] ?? 1.0;
+    const offRoadPenalty = nearest.onAsphalt ? 1.0 : 0.62;
+    const targetTopSpeed = player.baseCruiseSpeed * branchFactor * offRoadPenalty;
+
+    if (braking) {
+      player.vy = Math.max(66, player.vy - 430 * dt);
+    } else if (player.vy < targetTopSpeed) {
+      player.vy = Math.min(targetTopSpeed, player.vy + 178 * dt);
     } else {
-      isOptimal = !this.shortcutOpen && this.tollAmount >= 4 && this.tollAmount <= 8;
-      isEquilibrium = true;
-      insightHeadline = isOptimal
-        ? 'Master Traffic Strategist!'
-        : 'City Completed — Room to Optimize!';
-      insightBody = isOptimal
-        ? 'You spotted the Braess bridge trap, closed it, balanced the 3-way network with a smart toll, and survived the blackout crossroads!'
-        : `Trip finished in ${totalTime}s. Remember: closing paradoxical bridges and pairing smart tolls prevents selfish bottlenecks!`;
+      player.vy = Math.max(targetTopSpeed, player.vy - 150 * dt);
     }
 
-    let stars: 1 | 2 | 3 = 1;
-    if (isOptimal && this.crossroadsCrashes === 0 && (this.predictionCorrect === true || this.predictionCorrect === null)) {
-      stars = 3;
-    } else if (isOptimal || totalTime <= this.mission.targetTimeSec + 2.5) {
-      stars = 2;
+    const steerInput = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+    const maxLateralSpeed = braking ? 185 : 136;
+    const desiredVx = steerInput * maxLateralSpeed;
+    const steerAccelRate = braking ? 15 : 10;
+    player.vx += (desiredVx - player.vx) * Math.min(1, dt * steerAccelRate);
+
+    player.x += player.vx * dt;
+    player.y += player.vy * dt;
+
+    const curveLimit = this.routeCount === 3 ? 168 : 148;
+    const minGuardX = nearest.centerX - (nearest.roadHalfW + 52);
+    const maxGuardX = nearest.centerX + (nearest.roadHalfW + 52);
+    const absClampL = Math.max(-curveLimit - 24, minGuardX);
+    const absClampR = Math.min(curveLimit + 24, maxGuardX);
+    if (player.x < absClampL) {
+      player.x = absClampL;
+      player.vx = Math.max(0, player.vx);
+    } else if (player.x > absClampR) {
+      player.x = absClampR;
+      player.vx = Math.min(0, player.vx);
     }
+
+    const roadHeading = getRouteHeadingAngle(
+      nearest.branchIdx,
+      this.routeCount,
+      player.y,
+      this.roadLength
+    );
+    const targetAngle = clamp(roadHeading + (player.vx / 235) * 0.42, -0.48, 0.48);
+    player.angle += (targetAngle - player.angle) * Math.min(1, dt * 13);
+
+    if (braking && player.vy > 75) {
+      this.skidAccum += dt;
+      if (this.skidAccum >= 0.032) {
+        this.skidAccum = 0;
+        const cosA = Math.cos(player.angle);
+        const sinA = Math.sin(player.angle);
+        const rearDist = -8;
+        for (const side of [-4, 4]) {
+          this.skidMarks.push({
+            x: player.x + side * cosA + rearDist * sinA,
+            y: player.y - side * sinA + rearDist * cosA,
+            life: 1.0,
+          });
+        }
+      }
+    }
+
+    if (!nearest.onAsphalt && player.vy > 70) {
+      this.dustAccum += dt;
+      if (this.dustAccum >= 0.05) {
+        this.dustAccum = 0;
+        this.sparks.push({
+          x: player.x + (Math.random() - 0.5) * 8,
+          y: player.y - 8,
+          vx: (Math.random() - 0.5) * 28,
+          vy: -22 - Math.random() * 20,
+          life: 0.7,
+          colorType: 'dust',
+        });
+      }
+    }
+
+    const targetCamY = clamp(player.y - 68, 0, Math.max(0, this.roadLength - 180));
+    this.cameraY += (targetCamY - this.cameraY) * Math.min(1, dt * 8.5);
+    soundEngine.updateEngine(player.vy / 250, true);
+
+    // 4. Independent N-AI Profile Decisions, Real Traffic Overtaking & Physics
+    this.updateAiAndTraffic(dt);
+
+    // 5. Vehicle Collisions
+    this.resolvePlayerCollisions();
+
+    // 6. Finish Line
+    if (player.y >= this.roadLength && !this.finishTriggered) {
+      this.finishTriggered = true;
+      player.finished = true;
+      player.finishTime = this.elapsedSec;
+      this.raceCompleted = true;
+      this.raceActive = false;
+      soundEngine.stopEngine();
+      soundEngine.playVictory();
+      const summary = this.buildRaceSummary();
+      this.onRaceFinishCallback?.(summary);
+    }
+  }
+
+  /**
+   * Computes what branch an individual AI driver profile chooses at a given split.
+   */
+  private pickProfileSplitBranch(
+    profile: AiProfileId,
+    splitIdx: number,
+    isInitialSpawn = false
+  ): number {
+    const playerBranch = this.currentBranchIdx;
+
+    if (this.missionId === 1) {
+      // Pure Nash: A (0) vs B (1)
+      if (profile === 'best_responder') {
+        if (isInitialSpawn) return 1;
+        return playerBranch === 0 ? 1 : 0; // Best response: dodge player congestion
+      }
+      if (profile === 'exploiter') {
+        // Watches last/current branch and tries to contest player's fast lane
+        return isInitialSpawn ? 0 : playerBranch;
+      }
+      if (profile === 'express_charger') return 0; // Stubborn Expressway lover
+      if (profile === 'pareto_navigator') return 1; // Calm Riverside preference
+      // mixed_randomizer
+      return Math.random() < 0.5 ? 0 : 1;
+    }
+
+    if (this.missionId === 2) {
+      // Mixed Nash: Fast A (0) vs Side B (1)
+      const mixed = solveMixedNash2x2(MISSION_2_MATRIX);
+      if (profile === 'mixed_randomizer') {
+        return Math.random() < mixed.aiProbA ? 0 : 1;
+      }
+      if (profile === 'exploiter') {
+        if (isInitialSpawn) return 0;
+        const repeated =
+          this.splitChoices.length >= 1 &&
+          this.splitChoices[this.splitChoices.length - 1] === playerBranch;
+        return repeated ? playerBranch : Math.random() < mixed.aiProbA ? 0 : 1;
+      }
+      if (profile === 'best_responder') return Math.random() < 0.6 ? 0 : 1;
+      if (profile === 'express_charger') return 0;
+      return 1; // pareto_navigator
+    }
+
+    if (this.missionId === 3) {
+      // IESDS: R1 (0), R2 Midtown (1), R3 Old Tunnel (2 - strictly dominated!)
+      if (profile === 'best_responder' || profile === 'pareto_navigator') {
+        return 1; // Always picks strictly dominant Midtown Ave (R2)
+      }
+      if (profile === 'exploiter') {
+        return splitIdx === 0 ? 0 : 1; // Drops R1 -> R2 after elimination step
+      }
+      if (profile === 'mixed_randomizer') {
+        return Math.random() < 0.35 ? 0 : 1;
+      }
+      // express_charger: falls into R3 trap on Split 0 before abandoning it later
+      return splitIdx === 0 ? 2 : 0;
+    }
+
+    // Mission 04: Pareto Optimality (E = 0 vs Balanced Ring B = 1)
+    if (profile === 'express_charger') return 0; // Always jams Expressway E
+    if (profile === 'exploiter') return splitIdx < 2 ? 0 : 1;
+    if (profile === 'best_responder') return splitIdx === 0 ? 0 : 1; // Discovers B relieves gridlock
+    if (profile === 'pareto_navigator') return 1; // Champions Balanced Ring B
+    return Math.random() < 0.45 ? 0 : 1; // mixed_randomizer
+  }
+
+  private updateLiveBranchCongestion(playerY: number): void {
+    const counts = Array.from({ length: this.routeCount }, () => 0);
+    for (const v of this.vehicles) {
+      if (v.role === 'player') continue;
+      if (v.y >= playerY - 120 && v.y <= playerY + 420) {
+        counts[v.routeIdx] = (counts[v.routeIdx] ?? 0) + 1;
+      }
+    }
+    for (let r = 0; r < this.routeCount; r++) {
+      const density = clamp((counts[r] ?? 0) / 10, 0.16, 0.94);
+      const prev = this.visual.congestionByRoute[r] ?? 0.3;
+      this.visual.congestionByRoute[r] = prev * 0.92 + density * 0.08;
+    }
+  }
+
+  private resolvePlayerSplitFeedback(splitIdx: number, playerBranch: number): void {
+    this.splitChoices.push(playerBranch);
+    const rivals = this.vehicles.filter((v) => v.role === 'ai');
+
+    // Count how many profiled AI rivals chose the same branch as player vs opposite
+    const rivalsOnSameBranch = rivals.filter((r) => {
+      const rChoice = r.splitChoices[splitIdx] ?? r.routeIdx;
+      return rChoice === playerBranch;
+    }).length;
+    const dominantAiBranch =
+      rivalsOnSameBranch >= 3
+        ? playerBranch
+        : (rivals.find((r) => (r.splitChoices[splitIdx] ?? r.routeIdx) !== playerBranch)
+            ?.splitChoices[splitIdx] ?? (playerBranch === 0 ? 1 : 0));
+
+    if (this.missionId === 1) {
+      analyzePureNash2x2(MISSION_1_MATRIX);
+      this.aiSplitChoices.push(dominantAiBranch);
+      this.visual.selectedAiRoute = dominantAiBranch;
+      const pair = MISSION_1_MATRIX[playerBranch]![dominantAiBranch]!;
+      this.splitPayoffCosts.push({ player: pair.cost1, ai: pair.cost2 });
+
+      if (rivalsOnSameBranch >= 3) {
+        this.branchSpeedFactors[playerBranch] = 0.74;
+        this.branchSpeedFactors[1 - playerBranch] = 1.08;
+        this.visual.nashRouteIndices = [];
+        this.showBanner(
+          `SPLIT ${splitIdx + 1}: ${rivalsOnSameBranch} RIVALS CROWDED YOU (${pair.cost1}m)!`,
+          2.4
+        );
+      } else {
+        this.branchSpeedFactors[playerBranch] = 1.07;
+        this.branchSpeedFactors[1 - playerBranch] = 0.94;
+        this.visual.nashRouteIndices = [0, 1];
+        soundEngine.playTollPing();
+        this.showBanner(`SPLIT ${splitIdx + 1}: PURE NASH CLEAR LANE!`, 2.3);
+      }
+    } else if (this.missionId === 2) {
+      this.aiSplitChoices.push(dominantAiBranch);
+      this.visual.selectedAiRoute = dominantAiBranch;
+      const repeatedSame =
+        splitIdx >= 1 && this.splitChoices[splitIdx - 1] === playerBranch;
+      const pair = MISSION_2_MATRIX[playerBranch]![dominantAiBranch]!;
+      this.splitPayoffCosts.push({ player: pair.cost1, ai: pair.cost2 });
+
+      if (repeatedSame && rivalsOnSameBranch >= 2) {
+        this.branchSpeedFactors[playerBranch] = 0.71;
+        this.branchSpeedFactors[1 - playerBranch] = 1.07;
+        this.showBanner(`PREDICTED! ADAPTIVE DRIVERS BLOCKED YOU`, 2.4);
+      } else {
+        this.branchSpeedFactors[playerBranch] = 1.06;
+        soundEngine.playTollPing();
+        this.showBanner(`UNPREDICTABLE MIX! OUTSMARTED THE PACK`, 2.2);
+      }
+    } else if (this.missionId === 3) {
+      const aiCol: number = splitIdx === 0 ? 2 : 1;
+      this.aiSplitChoices.push(aiCol);
+      this.visual.selectedAiRoute = 1;
+      if (splitIdx >= 1 && !this.visual.eliminatedPlayerRoutes.includes(2)) {
+        this.visual.eliminatedPlayerRoutes.push(2);
+        this.visual.routeEliminationAnim[2] = 0;
+      }
+      const pair = MISSION_3_MATRIX[playerBranch]![aiCol]!;
+      this.splitPayoffCosts.push({ player: pair.cost1, ai: pair.cost2 });
+      this.branchSpeedFactors = [0.95, 1.08, 0.56];
+
+      if (playerBranch === 2) {
+        this.showBanner(`R3 OLD TUNNEL JAMMED (${pair.cost1}m) — STRICTLY DOMINATED!`, 2.4);
+      } else if (playerBranch === 1) {
+        soundEngine.playTollPing();
+        this.showBanner(`MIDTOWN AVE (R2) — DOMINANT CLEAR CORRIDOR!`, 2.3);
+      } else {
+        this.showBanner(`NORTH EXPRESS (R1) — MIDTOWN IS EVEN CLEARER!`, 2.1);
+      }
+    } else {
+      const configs = buildParetoCityConfigs();
+      const balancedRivals = rivals.filter(
+        (r) => (r.splitChoices[splitIdx] ?? r.routeIdx) === 1
+      ).length;
+      const d2Char: 'E' | 'B' = balancedRivals >= 2 ? 'B' : 'E';
+      const pChar: 'E' | 'B' = playerBranch === 0 ? 'E' : 'B';
+      const matched = configs.find(
+        (c) => c.choices[0] === pChar && c.choices[1] === d2Char && c.choices[2] === 'E'
+      );
+      this.aiSplitChoices.push(d2Char === 'B' ? 1 : 0);
+      this.visual.selectedAiRoute = d2Char === 'B' ? 1 : 0;
+
+      const pCost = matched ? matched.costs[0] : playerBranch === 0 ? 13 : 9;
+      const aiCost = matched ? matched.costs[1] : d2Char === 'E' ? 14 : 9;
+      this.splitPayoffCosts.push({ player: pCost, ai: aiCost });
+
+      if (playerBranch === 0) {
+        this.branchSpeedFactors = [0.68, 1.07];
+        this.showBanner(`SELFISH EXPRESSWAY CONGESTION (${matched?.totalCost ?? 42}m)!`, 2.4);
+      } else {
+        this.branchSpeedFactors = [0.76, 1.08];
+        soundEngine.playTollPing();
+        this.showBanner(`BALANCED RING! CITY FLOW BOOST (${matched?.totalCost ?? 27}m)`, 2.3);
+      }
+    }
+  }
+
+  private updateAiAndTraffic(dt: number): void {
+    const laneExtent = this.routeCount === 3 ? 8 : 11;
+
+    for (const v of this.vehicles) {
+      if (v.role === 'player') continue;
+
+      if (v.y >= this.roadLength) {
+        if (!v.finished) {
+          v.finished = true;
+          v.finishTime = this.elapsedSec;
+        }
+        v.vy = Math.max(0, v.vy - 180 * dt);
+        v.y += v.vy * dt;
+        continue;
+      }
+
+      // Independent per-car split decisions as each profiled AI car enters split zone
+      if (v.role === 'ai' && v.profile) {
+        const vT = clamp(v.y / this.roadLength, 0, 1);
+        for (const sw of SPLIT_WINDOWS) {
+          if (!v.decidedSplits.has(sw.id) && vT >= sw.startT - 0.015) {
+            v.decidedSplits.add(sw.id);
+            const chosen = this.pickProfileSplitBranch(v.profile, sw.id, false);
+            v.routeIdx = chosen;
+            v.splitChoices[sw.id] = chosen;
+          }
+        }
+      }
+
+      let desiredSpeed = v.baseCruiseSpeed;
+      if (v.role === 'ai') {
+        const bFactor = this.branchSpeedFactors[v.routeIdx] ?? 1.0;
+        desiredSpeed = v.baseCruiseSpeed * bFactor;
+      }
+
+      // Check car-following spacing and adjacent-lane overtaking availability
+      let minGapAhead = 999;
+      let speedAhead = desiredSpeed;
+      let altLaneBlocked = false;
+      const altLane = v.targetLaneOffset > 0 ? -laneExtent : laneExtent;
+
+      for (const other of this.vehicles) {
+        if (other.id === v.id) continue;
+        const dy = other.y - v.y;
+
+        // Forward spacing inside same sub-lane
+        if (dy > 0 && dy < 48 && Math.abs(other.x - v.x) < 13) {
+          if (dy < minGapAhead) {
+            minGapAhead = dy;
+            speedAhead = other.vy;
+          }
+        }
+
+        // Check if adjacent sub-lane in same branch has room for clean overtake
+        if (
+          dy > -22 &&
+          dy < 44 &&
+          other.routeIdx === v.routeIdx &&
+          Math.abs(other.laneOffset - altLane) < 8
+        ) {
+          altLaneBlocked = true;
+        }
+      }
+
+      v.braking = false;
+      v.jammed = false;
+
+      if (minGapAhead < v.followGap + 14) {
+        if (!altLaneBlocked && Math.random() < v.overtakeBias * dt * 4.5) {
+          v.targetLaneOffset = altLane;
+        }
+        if (minGapAhead < v.followGap) {
+          desiredSpeed = Math.min(desiredSpeed, Math.max(40, speedAhead * 0.86));
+          v.braking = true;
+          v.jammed = speedAhead < 78;
+        } else {
+          desiredSpeed = Math.min(desiredSpeed, speedAhead * 0.98);
+        }
+      }
+
+      if (v.vy < desiredSpeed) {
+        v.vy = Math.min(desiredSpeed, v.vy + 145 * dt);
+      } else {
+        v.vy = Math.max(desiredSpeed, v.vy - 190 * dt);
+      }
+
+      v.laneOffset += (v.targetLaneOffset - v.laneOffset) * Math.min(1, dt * 4.5);
+
+      const { envelope } = getSplitEnvelope(clamp(v.y / this.roadLength, 0, 1));
+      const targetCenter =
+        getRouteCenterX(v.routeIdx, this.routeCount, v.y, this.roadLength) +
+        v.laneOffset * (envelope > 0.2 ? 0.72 : 1.0);
+
+      const dxToLane = targetCenter - v.x;
+      const desiredVx = clamp(dxToLane * 4.2, -135, 135);
+      v.vx += (desiredVx - v.vx) * Math.min(1, dt * 8);
+
+      v.x += v.vx * dt;
+      v.y += v.vy * dt;
+
+      const curveAngle = getRouteHeadingAngle(v.routeIdx, this.routeCount, v.y, this.roadLength);
+      const targetAngle = clamp(curveAngle + (v.vx / 240) * 0.35, -0.45, 0.45);
+      v.angle += (targetAngle - v.angle) * Math.min(1, dt * 11);
+    }
+  }
+
+  private resolvePlayerCollisions(): void {
+    const player = this.getPlayer();
+    for (const other of this.vehicles) {
+      if (other.id === player.id) continue;
+      const dx = player.x - other.x;
+      const dy = player.y - other.y;
+      if (Math.abs(dx) < 12 && Math.abs(dy) < 19) {
+        const pushDir = dx >= 0 ? 1 : -1;
+        player.x += pushDir * (13 - Math.abs(dx));
+        player.vx += pushDir * 72;
+        if (dy < 0) {
+          player.vy = Math.max(70, Math.min(player.vy, other.vy * 0.85));
+        }
+
+        if (this.collisionCooldown <= 0) {
+          this.collisions++;
+          this.collisionCooldown = 0.45;
+          soundEngine.playCrash();
+          for (let k = 0; k < 10; k++) {
+            const a = (k / 10) * Math.PI * 2;
+            const spd = 45 + Math.random() * 55;
+            this.sparks.push({
+              x: (player.x + other.x) * 0.5,
+              y: (player.y + other.y) * 0.5,
+              vx: Math.cos(a) * spd,
+              vy: Math.sin(a) * spd,
+              life: 0.75,
+              colorType: 'spark',
+            });
+          }
+        }
+      }
+    }
+  }
+
+  public buildRaceSummary(): RaceSummary {
+    const player = this.getPlayer();
+    const playerTimeSec = Number((player.finishTime ?? this.elapsedSec).toFixed(2));
+    const labels = MISSIONS[this.missionId].routeLabels;
+
+    const rivals = this.vehicles.filter((v) => v.role === 'ai');
+    const rivalStandings: RivalStanding[] = rivals
+      .map((r) => {
+        const est =
+          r.finishTime ??
+          this.elapsedSec + Math.max(0, this.roadLength - r.y) / Math.max(120, r.vy);
+        const lastBranch = r.splitChoices[r.splitChoices.length - 1] ?? r.routeIdx;
+        return {
+          id: r.id,
+          profile: r.profile ?? 'best_responder',
+          profileLabel: r.profileLabel ?? 'Traffic Rival',
+          timeSec: Number(est.toFixed(2)),
+          lastBranchLabel: labels[lastBranch] ?? `Route ${lastBranch + 1}`,
+        };
+      })
+      .sort((a, b) => a.timeSec - b.timeSec);
+
+    const fastestAiTime = rivalStandings[0]?.timeSec ?? Number((playerTimeSec + 1.5).toFixed(2));
+    const totalRacers = 1 + rivalStandings.length;
+    const rankPosition = 1 + rivalStandings.filter((r) => r.timeSec < playerTimeSec).length;
+    const playerWon = rankPosition === 1;
+
+    let pSum = 0;
+    let aSum = 0;
+    for (const c of this.splitPayoffCosts) {
+      pSum += c.player;
+      aSum += c.ai;
+    }
+    const nSplits = Math.max(1, this.splitPayoffCosts.length);
+    const avgPlayerCost = pSum / nSplits;
+    const avgAiCost = aSum / nSplits;
+    const playerUtility = Number(costToUtility(avgPlayerCost).toFixed(1));
+    const aiUtility = Number(costToUtility(avgAiCost).toFixed(1));
+
+    let theoryScore = 65;
+    let experiencedNote = '';
+
+    if (this.missionId === 1) {
+      const nashSplits = this.splitChoices.filter((c, idx) => c !== this.aiSplitChoices[idx]).length;
+      theoryScore = Math.round((nashSplits / 3) * 58 + (rankPosition <= 2 ? 42 : 20));
+      experiencedNote = `You hit ${nashSplits}/3 non-congested Pure Nash splits (${avgPlayerCost.toFixed(1)} min avg payoff) across ${totalRacers} racers.`;
+    } else if (this.missionId === 2) {
+      const counts = [0, 0];
+      for (const c of this.splitChoices) counts[c] = (counts[c] ?? 0) + 1;
+      const varied = counts[0]! > 0 && counts[1]! > 0;
+      const pFreq = Math.round((counts[0]! / Math.max(1, this.splitChoices.length)) * 100);
+      theoryScore = Math.round((varied ? 55 : 22) + (rankPosition <= 2 ? 45 : 22));
+      experiencedNote = `Your split mix was ${pFreq}% Fast / ${100 - pFreq}% Side (Eq target p* = 40%). ${varied ? 'Mixing kept the Adaptive Predictor guessing!' : 'Repeating one route let adaptive rivals block your lane!'}`;
+    } else if (this.missionId === 3) {
+      const hitDominatedR3 = this.splitChoices.filter((c) => c === 2).length;
+      const hitMidtownR2 = this.splitChoices.filter((c) => c === 1).length;
+      theoryScore = clamp(
+        Math.round(50 + hitMidtownR2 * 18 - hitDominatedR3 * 22 + (rankPosition <= 2 ? 25 : 8)),
+        35,
+        100
+      );
+      experiencedNote = `You took R2 Midtown ${hitMidtownR2}x and touched strictly dominated R3 Old Tunnel ${hitDominatedR3}x.`;
+    } else {
+      const balancedRuns = this.splitChoices.filter((c) => c === 1).length;
+      theoryScore = clamp(
+        Math.round(35 + balancedRuns * 18 + (rankPosition <= 2 ? 28 : 10)),
+        35,
+        100
+      );
+      experiencedNote = `You chose Balanced Ring (B) on ${balancedRuns}/3 splits, escaping the Selfish Chargers' E-E-E Nash jam!`;
+    }
+
+    const collisionPenalty = Math.min(18, this.collisions * 5);
+    const masteryMetric = clamp(theoryScore - collisionPenalty, 40, 100);
+    const stars: 1 | 2 | 3 =
+      masteryMetric >= 84 && rankPosition <= 2 ? 3 : masteryMetric >= 62 || rankPosition <= 3 ? 2 : 1;
+
+    const ordinal =
+      rankPosition === 1
+        ? '🏆 1st'
+        : rankPosition === 2
+          ? '🥈 2nd'
+          : rankPosition === 3
+            ? '🥉 3rd'
+            : `${rankPosition}th`;
+    const statsLine = `${ordinal}/${totalRacers} Place • Time: ${playerTimeSec.toFixed(2)}s (Lead Rival: ${fastestAiTime.toFixed(2)}s) • Payoff: ${playerUtility.toFixed(1)} • Hits: ${this.collisions}`;
 
     return {
-      missionId: this.mission.id,
-      roundNumber: this.roundNumber,
-      playerTimeSec: totalTime,
-      leftAvgSec: leftAvg,
-      rightAvgSec: rightAvg,
-      centerAvgSec: centerAvg,
-      leftCars: this.leftCount,
-      rightCars: this.rightCount,
-      centerCars: this.centerCount,
-      playerBranch,
-      crossroadsCrashes: this.crossroadsCrashes,
-      crossroadsWins: this.crossroadsWins,
-      shortcutOpen: this.shortcutOpen,
-      tollAmount: this.tollAmount,
-      predictionCorrect: this.predictionCorrect,
-      isEquilibrium,
-      isOptimal,
+      missionId: this.missionId,
+      playerTimeSec,
+      aiTimeSec: fastestAiTime,
+      rankPosition,
+      totalRacers,
+      playerWon,
+      playerUtility,
+      aiUtility,
+      collisions: this.collisions,
+      brakesUsed: this.brakesUsed,
+      splitChoices: [...this.splitChoices],
+      aiSplitChoices: [...this.aiSplitChoices],
+      rivalStandings,
       stars,
-      insightHeadline,
-      insightBody,
+      masteryMetric,
+      statsLine,
+      experiencedNote,
     };
   }
 }
