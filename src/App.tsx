@@ -20,6 +20,9 @@ import type {
 
 const INITIAL_HUD: LiveHudSnapshot = {
   elapsedSec: 0,
+  targetTimeSec: MISSIONS[1].targetTimeSec,
+  penaltySec: 0,
+  penaltyFlash: false,
   speedKmh: 0,
   progressPct: 0,
   rankPosition: 1,

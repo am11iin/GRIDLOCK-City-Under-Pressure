@@ -68,9 +68,22 @@ export function DiscoveryModal({
           {mission.discoveryTitle}
         </h2>
 
-        {/* Race Performance Summary */}
-        <div className="mt-2 rounded-lg border border-white/10 bg-black/35 px-3 py-2 font-mono text-xs text-[var(--accent-primary)]">
-          {summary.statsLine}
+        {/* Race Performance & Timer Goal Summary */}
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/10 bg-black/35 px-3 py-2 font-mono text-xs text-[var(--accent-primary)]">
+          <span>{summary.statsLine}</span>
+          <span
+            className="rounded px-2 py-0.5 text-[10px] font-black"
+            style={{
+              backgroundColor: summary.goalMet
+                ? 'rgba(74,222,128,0.18)'
+                : 'rgba(244,63,94,0.2)',
+              color: summary.goalMet ? 'var(--accent-ok)' : 'var(--accent-danger)',
+            }}
+          >
+            {summary.goalMet
+              ? `✓ GOAL MET (≤ ${summary.targetTimeSec}s)`
+              : `⏱ OVER GOAL (${summary.targetTimeSec}s)`}
+          </span>
         </div>
         <div className="mt-1.5 font-mono text-[11px] text-[var(--accent-secondary)]">
           {summary.experiencedNote}

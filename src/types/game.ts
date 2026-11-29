@@ -87,6 +87,9 @@ export interface RivalStanding {
 export interface RaceSummary {
   missionId: MissionId;
   playerTimeSec: number;
+  targetTimeSec: number;
+  goalMet: boolean;
+  penaltySec: number;
   aiTimeSec: number; // fastest AI rival time
   rankPosition: number;
   totalRacers: number;
@@ -124,6 +127,9 @@ export interface SaveDataV2 {
 
 export interface LiveHudSnapshot {
   elapsedSec: number;
+  targetTimeSec: number;
+  penaltySec: number;
+  penaltyFlash: boolean;
   speedKmh: number;
   progressPct: number;
   rankPosition: number; // 1 = 1st, 2 = 2nd, etc.

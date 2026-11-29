@@ -186,6 +186,7 @@ export class GameSimulation {
 
   public currentBranchIdx = 0;
   public collisions = 0;
+  public penaltySec = 0;
   public brakesUsed = 0;
   public splitChoices: number[] = [];
   public aiSplitChoices: number[] = [];
@@ -195,6 +196,7 @@ export class GameSimulation {
   private branchSpeedFactors: number[];
   private bannerText: string | null = null;
   private bannerTimer = 0;
+  private penaltyFlashTimer = 0;
   private collisionCooldown = 0;
   private brakeSoundCooldown = 0;
   private skidAccum = 0;
@@ -323,7 +325,7 @@ export class GameSimulation {
     // 3. Regular civilian highway commuters making traffic rich, dynamic, and realistic
     const count = cfg.aiTrafficCount;
     const minY = 215;
-    const maxY = this.roadLength - 160;
+    const maxY = this.roadLength - 280;
     const span = maxY - minY;
 
     for (let i = 0; i < count; i++) {
@@ -393,6 +395,9 @@ export class GameSimulation {
 
     return {
       elapsedSec: this.elapsedSec,
+      targetTimeSec: MISSIONS[this.missionId].targetTimeSec,
+      penaltySec: this.penaltySec,
+      penaltyFlash: this.penaltyFlashTimer > 0,
       speedKmh,
       progressPct,
       rankPosition: rank,
@@ -410,6 +415,9 @@ export class GameSimulation {
     if (this.bannerTimer > 0) {
       this.bannerTimer = Math.max(0, this.bannerTimer - dt);
       if (this.bannerTimer === 0) this.bannerText = null;
+    }
+    if (this.penaltyFlashTimer > 0) {
+      this.penaltyFlashTimer = Math.max(0, this.penaltyFlashTimer - dt);
     }
     if (this.collisionCooldown > 0) this.collisionCooldown = Math.max(0, this.collisionCooldown - dt);
     if (this.brakeSoundCooldown > 0) {
@@ -775,8 +783,19 @@ export class GameSimulation {
           v.finished = true;
           v.finishTime = this.elapsedSec;
         }
-        v.vy = Math.max(0, v.vy - 180 * dt);
-        v.y += v.vy * dt;
+        // Keep finished cars driving past the finish line until well off-screen so none stall on the plaza
+        if (v.y <= this.roadLength + 340) {
+          v.braking = false;
+          v.jammed = false;
+          v.vy += (v.baseCruiseSpeed - v.vy) * Math.min(1, dt * 4);
+          const straightCenter =
+            getRouteCenterX(v.routeIdx, this.routeCount, this.roadLength, this.roadLength) +
+            v.laneOffset;
+          v.vx += (clamp((straightCenter - v.x) * 4, -120, 120) - v.vx) * Math.min(1, dt * 6);
+          v.x += v.vx * dt;
+          v.y += v.vy * dt;
+          v.angle += (clamp((v.vx / 240) * 0.3, -0.35, 0.35) - v.angle) * Math.min(1, dt * 10);
+        }
         continue;
       }
 
@@ -874,6 +893,7 @@ export class GameSimulation {
     const player = this.getPlayer();
     for (const other of this.vehicles) {
       if (other.id === player.id) continue;
+      if (other.y > this.roadLength + 20) continue;
       const dx = player.x - other.x;
       const dy = player.y - other.y;
       if (Math.abs(dx) < 12 && Math.abs(dy) < 19) {
@@ -886,8 +906,12 @@ export class GameSimulation {
 
         if (this.collisionCooldown <= 0) {
           this.collisions++;
+          this.elapsedSec += 0.5;
+          this.penaltySec += 0.5;
+          this.penaltyFlashTimer = 1.25;
           this.collisionCooldown = 0.45;
           soundEngine.playCrash();
+          this.showBanner('+0.5s HIT PENALTY!', 1.2);
           for (let k = 0; k < 10; k++) {
             const a = (k / 10) * Math.PI * 2;
             const spd = 45 + Math.random() * 55;
@@ -977,10 +1001,20 @@ export class GameSimulation {
       experiencedNote = `You chose Balanced Ring (B) on ${balancedRuns}/3 splits, escaping the Selfish Chargers' E-E-E Nash jam!`;
     }
 
+    const targetTimeSec = MISSIONS[this.missionId].targetTimeSec;
+    const goalMet = playerTimeSec <= targetTimeSec;
     const collisionPenalty = Math.min(18, this.collisions * 5);
-    const masteryMetric = clamp(theoryScore - collisionPenalty, 40, 100);
+    const masteryMetric = clamp(
+      theoryScore - collisionPenalty + (goalMet ? 5 : -10),
+      40,
+      100
+    );
     const stars: 1 | 2 | 3 =
-      masteryMetric >= 84 && rankPosition <= 2 ? 3 : masteryMetric >= 62 || rankPosition <= 3 ? 2 : 1;
+      masteryMetric >= 82 && goalMet && rankPosition <= 2
+        ? 3
+        : goalMet || masteryMetric >= 62
+          ? 2
+          : 1;
 
     const ordinal =
       rankPosition === 1
@@ -990,11 +1024,14 @@ export class GameSimulation {
           : rankPosition === 3
             ? '🥉 3rd'
             : `${rankPosition}th`;
-    const statsLine = `${ordinal}/${totalRacers} Place • Time: ${playerTimeSec.toFixed(2)}s (Lead Rival: ${fastestAiTime.toFixed(2)}s) • Payoff: ${playerUtility.toFixed(1)} • Hits: ${this.collisions}`;
+    const statsLine = `${ordinal}/${totalRacers} • Time: ${playerTimeSec.toFixed(2)}s / ${targetTimeSec}s • Hits: ${this.collisions} (+${this.penaltySec.toFixed(1)}s)`;
 
     return {
       missionId: this.missionId,
       playerTimeSec,
+      targetTimeSec,
+      goalMet,
+      penaltySec: this.penaltySec,
       aiTimeSec: fastestAiTime,
       rankPosition,
       totalRacers,

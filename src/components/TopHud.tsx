@@ -62,15 +62,37 @@ export function TopHud({ mission, hud, onOpenPause }: TopHudProps) {
           </div>
         </div>
 
-        {/* Center: Live Race Telemetry */}
+        {/* Center: Live Race Timer Goal + Telemetry */}
         <div
           className="flex items-center gap-3 rounded-xl border px-3.5 py-1.5 font-mono text-xs font-bold backdrop-blur-md"
           style={{
             backgroundColor: 'var(--bg-panel)',
-            borderColor: 'rgba(255,255,255,0.12)',
+            borderColor: hud.penaltyFlash ? 'var(--accent-danger)' : 'rgba(255,255,255,0.12)',
           }}
         >
-          <span className="text-[var(--accent-warn)]">{hud.elapsedSec.toFixed(1)}s</span>
+          <span
+            className="flex items-center gap-1"
+            style={{
+              color:
+                hud.elapsedSec > hud.targetTimeSec
+                  ? 'var(--accent-danger)'
+                  : 'var(--accent-warn)',
+            }}
+          >
+            <span>⏱ {hud.elapsedSec.toFixed(1)}s</span>
+            <span className="text-[10px] font-semibold text-[var(--text-muted)]">
+              / {hud.targetTimeSec}s GOAL
+            </span>
+          </span>
+          {hud.penaltyFlash ? (
+            <span className="rounded bg-rose-500/30 px-1.5 py-0.5 text-[10px] font-black text-rose-300">
+              +0.5s HIT
+            </span>
+          ) : hud.penaltySec > 0 ? (
+            <span className="text-[10px] font-bold text-rose-400">
+              (+{hud.penaltySec.toFixed(1)}s)
+            </span>
+          ) : null}
           <span className="text-white/20">|</span>
           <span className="text-[var(--accent-primary)]">{hud.speedKmh} km/h</span>
           <span className="text-white/20">|</span>

@@ -14,7 +14,7 @@ export const MISSIONS: Record<MissionId, MissionConfig> = {
     routeLabels: ['Route A: Expressway', 'Route B: Riverside'],
     aiLabels: ['Route A: Expressway', 'Route B: Riverside'],
     objectiveText: 'Race 5 profiled AI drivers across 3 route splits. Take the opposite clear lane to reach Downtown first!',
-    targetTimeSec: 26,
+    targetTimeSec: 23,
     discoveryTitle: 'You Discovered Pure Nash Equilibrium!',
     discoveryExperience:
       'Whenever commuters rushed the same branch simultaneously, dense congestion slowed travel up to 12–14 min. Splitting onto opposite routes ((A, B) or (B, A)) created complete stability: neither driver could cut their commute by switching route alone.',
@@ -33,7 +33,7 @@ export const MISSIONS: Record<MissionId, MissionConfig> = {
     routeLabels: ['Fast Lane (A)', 'Side Avenue (B)'],
     aiLabels: ['Patrol Fast (A)', 'Patrol Side (B)'],
     objectiveText: 'Outsmart 5 profiled AI drivers across 3 splits. Mix between Fast Lane (A) and Side Ave (B) or get blocked!',
-    targetTimeSec: 28,
+    targetTimeSec: 24,
     discoveryTitle: 'You Discovered Mixed Nash Equilibrium!',
     discoveryExperience:
       'Repeating the same lane every split let adaptive rivals anticipate and trap you in slow congestion (up to 11–12 min!). Mixing near p* = 40% Fast / 60% Side against q* = 60% Patrol Fast / 40% Side equalizes expected cost at 8.0 min — impossible to exploit.',
@@ -52,7 +52,7 @@ export const MISSIONS: Record<MissionId, MissionConfig> = {
     routeLabels: ['R1: North Express', 'R2: Midtown Ave', 'R3: Old Tunnel'],
     aiLabels: ['C1: Early Wave', 'C2: Midday Surge', 'C3: Late Convoy'],
     objectiveText: 'Outdrive 5 AI commuters across 3-way splits! Avoid strictly dominated red Old Tunnel (R3) and hit Midtown Ave (R2).',
-    targetTimeSec: 28,
+    targetTimeSec: 24,
     discoveryTitle: 'You Mastered Iterated Strict Dominance!',
     discoveryExperience:
       'Old Tunnel (R3) was always congested and slower than Midtown Ave (R2) regardless of the AI traffic wave. Eliminating R3 iteratively pushes rational drivers away from Late Convoy (C3), collapsing the 3×3 city grid down to the rational survivor (Midtown Ave, Midday Surge)!',
@@ -71,7 +71,7 @@ export const MISSIONS: Record<MissionId, MissionConfig> = {
     routeLabels: ['Expressway (E)', 'Balanced Ring (B)'],
     aiLabels: ['Driver 1 (You)', 'Driver 2 (Shuttle)', 'Driver 3 (Cargo)'],
     objectiveText: 'Race 5 profiled commuters across 3 splits. Escape crowded selfish Expressway (E) jams onto the Pareto Balanced Ring (B)!',
-    targetTimeSec: 31,
+    targetTimeSec: 26,
     discoveryTitle: 'You Discovered the Pareto Frontier!',
     discoveryExperience:
       'When every driver chased the selfish Expressway (E-E-E), commuters stalled in gridlock (13, 14, 15 min — 42 min total!). Shifting onto the Balanced Ring (B) cuts total traffic cost down toward 27 min while keeping every commuter flowing.',
