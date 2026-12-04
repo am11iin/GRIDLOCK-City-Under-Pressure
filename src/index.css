@@ -9,6 +9,7 @@
 :root {
   --bg-void: #07121e;
   --bg-panel: rgba(9, 24, 38, 0.9);
+  --bg-panel-solid: rgba(7, 18, 30, 0.96);
   --border-glow: rgba(34, 211, 238, 0.45);
   --accent-primary: #22d3ee;
   --accent-secondary: #fb923c;

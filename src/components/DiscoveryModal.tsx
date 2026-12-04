@@ -9,11 +9,15 @@ import {
   MISSION_2_MATRIX,
   MISSION_3_MATRIX,
 } from '../game/missions';
+import type { MissionAnalysisReport } from '../learning/types';
 import type { MissionConfig, RaceSummary } from '../types/game';
+import { NashExplanation } from './Learning/NashExplanation';
 
 interface DiscoveryModalProps {
   mission: MissionConfig;
   summary: RaceSummary;
+  report?: MissionAnalysisReport | null;
+  onDeviationTested?: (row: number, col: number) => void;
   onReplay: () => void;
   onNext: () => void;
 }
@@ -21,6 +25,8 @@ interface DiscoveryModalProps {
 export function DiscoveryModal({
   mission,
   summary,
+  report,
+  onDeviationTested,
   onReplay,
   onNext,
 }: DiscoveryModalProps) {
@@ -34,7 +40,7 @@ export function DiscoveryModal({
   return (
     <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs">
       <div
-        className="max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-2xl border p-6 shadow-2xl"
+        className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-2xl border p-6 shadow-2xl"
         style={{
           backgroundColor: 'var(--bg-panel-solid)',
           borderColor: 'var(--border-glow)',
@@ -124,105 +130,111 @@ export function DiscoveryModal({
           </div>
         </div>
 
-        {/* Exact Mathematical Proof Recap */}
-        <div className="mt-4 rounded-xl border border-white/10 bg-white/5 p-3.5">
-          <div className="mb-2 font-mono text-[10px] font-bold tracking-widest uppercase text-[var(--accent-primary)]">
-            📐 Game Theory Math — {mission.conceptTag} (u = -cost)
-          </div>
+        {/* Exact Mathematical Proof & Interactive Explanation */}
+        <div className="mt-4">
+          {mission.id === 1 && report?.concept === 'pure_nash' ? (
+            <NashExplanation report={report} onDeviationTested={onDeviationTested} />
+          ) : (
+            <div className="rounded-xl border border-white/10 bg-white/5 p-3.5">
+              <div className="mb-2 font-mono text-[10px] font-bold tracking-widest uppercase text-[var(--accent-primary)]">
+                📐 Game Theory Math — {mission.conceptTag} (u = -cost)
+              </div>
 
-          {mission.id === 1 && pureNash && (
-            <div className="grid grid-cols-3 gap-1.5 font-mono text-[11px]">
-              <div className="p-1 text-[var(--text-muted)]">You \ AI</div>
-              <div className="p-1 text-center font-bold text-[var(--accent-warn)]">AI: Route A</div>
-              <div className="p-1 text-center font-bold text-[var(--accent-warn)]">AI: Route B</div>
-              {[0, 1].map((r) => (
-                <Fragment key={r}>
-                  <div className="flex items-center font-bold text-[var(--accent-primary)]">
-                    Route {r === 0 ? 'A' : 'B'}
+              {mission.id === 1 && pureNash && (
+                <div className="grid grid-cols-3 gap-1.5 font-mono text-[11px]">
+                  <div className="p-1 text-[var(--text-muted)]">You \ AI</div>
+                  <div className="p-1 text-center font-bold text-[var(--accent-warn)]">AI: Route A</div>
+                  <div className="p-1 text-center font-bold text-[var(--accent-warn)]">AI: Route B</div>
+                  {[0, 1].map((r) => (
+                    <Fragment key={r}>
+                      <div className="flex items-center font-bold text-[var(--accent-primary)]">
+                        Route {r === 0 ? 'A' : 'B'}
+                      </div>
+                      {[0, 1].map((c) => {
+                        const pair = MISSION_1_MATRIX[r]![c]!;
+                        const isEq = pureNash.pureNashCells.some(
+                          (e: { row: number; col: number }) => e.row === r && e.col === c
+                        );
+                        return (
+                          <div
+                            key={`c-${r}-${c}`}
+                            className="rounded-lg border p-1.5 text-center"
+                            style={{
+                              borderColor: isEq ? 'var(--accent-warn)' : 'rgba(255,255,255,0.1)',
+                              backgroundColor: isEq ? 'rgba(251,191,36,0.14)' : 'rgba(0,0,0,0.25)',
+                            }}
+                          >
+                            <div>
+                              ({pair.utility1}, {pair.utility2})
+                            </div>
+                            {isEq && (
+                              <div className="text-[9px] font-black text-[var(--accent-warn)]">
+                                ★ PURE NASH
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </Fragment>
+                  ))}
+                </div>
+              )}
+
+              {mission.id === 2 && mixedNash && (
+                <div className="space-y-1.5 font-mono text-xs text-[var(--text-main)]">
+                  <div className="flex justify-between rounded bg-black/30 px-2.5 py-1.5">
+                    <span className="text-[var(--text-muted)]">Equilibrium Mix p* / q*:</span>
+                    <span className="font-bold text-[var(--accent-ok)]">
+                      p*={Math.round(mixedNash.playerProbA * 100)}% Fast | q*={Math.round(mixedNash.aiProbA * 100)}% Patrol Fast
+                    </span>
                   </div>
-                  {[0, 1].map((c) => {
-                    const pair = MISSION_1_MATRIX[r]![c]!;
-                    const isEq = pureNash.pureNashCells.some(
-                      (e: { row: number; col: number }) => e.row === r && e.col === c
-                    );
-                    return (
+                  <div className="flex justify-between rounded bg-black/30 px-2.5 py-1.5">
+                    <span className="text-[var(--text-muted)]">Indifference Payoff E[u₁]:</span>
+                    <span className="font-bold text-[var(--accent-primary)]">
+                      {mixedNash.expectedUtility1.toFixed(1)} (vs Exploited: -11 to -12)
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {mission.id === 3 && r3StrictlyDominated && (
+                <div className="space-y-1.5 font-mono text-xs">
+                  <div className="rounded bg-rose-500/15 px-2.5 py-1.5 text-rose-300">
+                    ✘ R3 Old Tunnel ({r3Utils.join(', ')}) strictly dominated by R2 Midtown ({r2Utils.join(', ')})
+                  </div>
+                  <div className="rounded bg-emerald-500/15 px-2.5 py-1.5 text-emerald-300">
+                    ✓ IESDS Unique Survivor: (R2 Midtown Ave, C2 Midday Surge) → Payoff ({MISSION_3_MATRIX[1]![1]!.utility1}, {MISSION_3_MATRIX[1]![1]!.utility2})
+                  </div>
+                </div>
+              )}
+
+              {mission.id === 4 && paretoConfigs && (
+                <div className="grid grid-cols-2 gap-1.5 font-mono text-[10px]">
+                  {paretoConfigs
+                    .filter((c) => c.isParetoOptimal || c.isNash)
+                    .slice(0, 4)
+                    .map((c) => (
                       <div
-                        key={`c-${r}-${c}`}
-                        className="rounded-lg border p-1.5 text-center"
+                        key={c.id}
+                        className="rounded-lg border px-2 py-1.5"
                         style={{
-                          borderColor: isEq ? 'var(--accent-warn)' : 'rgba(255,255,255,0.1)',
-                          backgroundColor: isEq ? 'rgba(251,191,36,0.14)' : 'rgba(0,0,0,0.25)',
+                          borderColor: c.isParetoOptimal ? 'var(--accent-ok)' : 'var(--accent-danger)',
+                          backgroundColor: c.isParetoOptimal
+                            ? 'rgba(74,222,128,0.12)'
+                            : 'rgba(244,63,94,0.12)',
                         }}
                       >
-                        <div>
-                          ({pair.utility1}, {pair.utility2})
+                        <div className="font-bold text-[var(--text-main)]">
+                          {c.id} ({c.totalCost}m city)
                         </div>
-                        {isEq && (
-                          <div className="text-[9px] font-black text-[var(--accent-warn)]">
-                            ★ PURE NASH
-                          </div>
-                        )}
+                        <div className="text-[var(--text-muted)]">
+                          u=({c.utilities[0]}, {c.utilities[1]}, {c.utilities[2]}){' '}
+                          {c.isParetoOptimal ? '✓ Pareto Optimal' : '⚠ Nash Trap'}
+                        </div>
                       </div>
-                    );
-                  })}
-                </Fragment>
-              ))}
-            </div>
-          )}
-
-          {mission.id === 2 && mixedNash && (
-            <div className="space-y-1.5 font-mono text-xs text-[var(--text-main)]">
-              <div className="flex justify-between rounded bg-black/30 px-2.5 py-1.5">
-                <span className="text-[var(--text-muted)]">Equilibrium Mix p* / q*:</span>
-                <span className="font-bold text-[var(--accent-ok)]">
-                  p*={Math.round(mixedNash.playerProbA * 100)}% Fast | q*={Math.round(mixedNash.aiProbA * 100)}% Patrol Fast
-                </span>
-              </div>
-              <div className="flex justify-between rounded bg-black/30 px-2.5 py-1.5">
-                <span className="text-[var(--text-muted)]">Indifference Payoff E[u₁]:</span>
-                <span className="font-bold text-[var(--accent-primary)]">
-                  {mixedNash.expectedUtility1.toFixed(1)} (vs Exploited: -11 to -12)
-                </span>
-              </div>
-            </div>
-          )}
-
-          {mission.id === 3 && r3StrictlyDominated && (
-            <div className="space-y-1.5 font-mono text-xs">
-              <div className="rounded bg-rose-500/15 px-2.5 py-1.5 text-rose-300">
-                ✘ R3 Old Tunnel ({r3Utils.join(', ')}) strictly dominated by R2 Midtown ({r2Utils.join(', ')})
-              </div>
-              <div className="rounded bg-emerald-500/15 px-2.5 py-1.5 text-emerald-300">
-                ✓ IESDS Unique Survivor: (R2 Midtown Ave, C2 Midday Surge) → Payoff ({MISSION_3_MATRIX[1]![1]!.utility1}, {MISSION_3_MATRIX[1]![1]!.utility2})
-              </div>
-            </div>
-          )}
-
-          {mission.id === 4 && paretoConfigs && (
-            <div className="grid grid-cols-2 gap-1.5 font-mono text-[10px]">
-              {paretoConfigs
-                .filter((c) => c.isParetoOptimal || c.isNash)
-                .slice(0, 4)
-                .map((c) => (
-                  <div
-                    key={c.id}
-                    className="rounded-lg border px-2 py-1.5"
-                    style={{
-                      borderColor: c.isParetoOptimal ? 'var(--accent-ok)' : 'var(--accent-danger)',
-                      backgroundColor: c.isParetoOptimal
-                        ? 'rgba(74,222,128,0.12)'
-                        : 'rgba(244,63,94,0.12)',
-                    }}
-                  >
-                    <div className="font-bold text-[var(--text-main)]">
-                      {c.id} ({c.totalCost}m city)
-                    </div>
-                    <div className="text-[var(--text-muted)]">
-                      u=({c.utilities[0]}, {c.utilities[1]}, {c.utilities[2]}){' '}
-                      {c.isParetoOptimal ? '✓ Pareto Optimal' : '⚠ Nash Trap'}
-                    </div>
-                  </div>
-                ))}
+                    ))}
+                </div>
+              )}
             </div>
           )}
         </div>

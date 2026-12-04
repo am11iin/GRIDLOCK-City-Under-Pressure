@@ -9,6 +9,13 @@ import { TopHud } from './components/TopHud';
 import { PixelRenderer } from './engine/PixelRenderer';
 import { GameSimulation, type InputState } from './game/GameSimulation';
 import { MISSIONS } from './game/missions';
+import { LearningEngine } from './learning/LearningEngine';
+import type {
+  LearningFeedbackMessage,
+  LearningProgressState,
+  MissionAnalysisReport,
+  StrategicSituation,
+} from './learning/types';
 import { loadSave, persistSave } from './storage/saveSystem';
 import type {
   LiveHudSnapshot,
@@ -45,6 +52,17 @@ export function App() {
   const [isPaused, setIsPaused] = useState(false);
   const [discoverySummary, setDiscoverySummary] = useState<RaceSummary | null>(null);
   const [hud, setHud] = useState<LiveHudSnapshot>(INITIAL_HUD);
+  const learningEngineRef = useRef<LearningEngine | null>(null);
+  if (!learningEngineRef.current) {
+    learningEngineRef.current = new LearningEngine();
+  }
+  const [learningProgress, setLearningProgress] = useState<LearningProgressState>(() =>
+    learningEngineRef.current!.getProgress()
+  );
+  const [activeSituation, setActiveSituation] = useState<StrategicSituation | null>(null);
+  const [activeFeedback, setActiveFeedback] = useState<LearningFeedbackMessage | null>(null);
+  const [missionReport, setMissionReport] = useState<MissionAnalysisReport | null>(null);
+  const feedbackTimerRef = useRef<number | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const rendererRef = useRef<PixelRenderer | null>(null);
@@ -97,6 +115,15 @@ export function App() {
         };
       });
       setDiscoverySummary(summary);
+      if (learningEngineRef.current) {
+        const { report, progress } = learningEngineRef.current.finalizeRace(
+          summary.missionId,
+          summary
+        );
+        setMissionReport(report);
+        setLearningProgress(progress);
+      }
+      setActiveSituation(null);
     },
     [updateSave]
   );
@@ -107,11 +134,58 @@ export function App() {
       setMissionId(id);
       setIsPaused(false);
       setDiscoverySummary(null);
+      setMissionReport(null);
+      setActiveSituation(null);
+      setActiveFeedback(null);
+      if (feedbackTimerRef.current !== null) {
+        window.clearTimeout(feedbackTimerRef.current);
+        feedbackTimerRef.current = null;
+      }
+      learningEngineRef.current?.startMissionRun(id);
       inputRef.current = { left: false, right: false, down: false };
 
       const w = rendererRef.current?.bufW ?? 480;
       const h = rendererRef.current?.bufH ?? 270;
+      const cfg = MISSIONS[id];
       const sim = new GameSimulation(id, w, h, {
+        onApproachingSplit: (splitIdx, currentBranchIdx) => {
+          const engine = learningEngineRef.current;
+          if (!engine) return;
+          setActiveSituation(engine.buildApproachingSituation(id, splitIdx, currentBranchIdx));
+        },
+        onLeaveApproach: () => {
+          setActiveSituation(null);
+        },
+        onSplitResolved: (event) => {
+          const engine = learningEngineRef.current;
+          if (!engine) return;
+          const msg = engine.handleSplitDecision(
+            id,
+            {
+              splitIdx: event.splitIdx,
+              playerChoice: event.playerChoice,
+              opponentChoice: event.opponentChoice,
+              playerLabel: cfg.routeLabels[event.playerChoice] ?? `Route ${event.playerChoice + 1}`,
+              opponentLabel: cfg.aiLabels[event.opponentChoice] ?? `Route ${event.opponentChoice + 1}`,
+              rivalsOnSameBranch: event.rivalsOnSameBranch,
+              totalRivals: event.totalRivals,
+            },
+            {
+              costPlayer: event.costPlayer,
+              costAi: event.costAi,
+              repeatedSame: event.repeatedSame,
+              totalCityCost: event.totalCityCost,
+            }
+          );
+          setActiveFeedback(msg);
+          if (feedbackTimerRef.current !== null) {
+            window.clearTimeout(feedbackTimerRef.current);
+          }
+          feedbackTimerRef.current = window.setTimeout(() => {
+            setActiveFeedback(null);
+            feedbackTimerRef.current = null;
+          }, 3200);
+        },
         onRaceFinish: (summary) => {
           recordRaceCompletion(summary);
         },
@@ -166,6 +240,12 @@ export function App() {
     soundEngine.playClick();
     setIsPaused(false);
     setDiscoverySummary(null);
+    setActiveSituation(null);
+    setActiveFeedback(null);
+    if (feedbackTimerRef.current !== null) {
+      window.clearTimeout(feedbackTimerRef.current);
+      feedbackTimerRef.current = null;
+    }
     simRef.current = null;
     setScreen('missions');
   }, []);
@@ -288,6 +368,7 @@ export function App() {
       {screen === 'missions' && (
         <MissionSelect
           save={save}
+          learningProgress={learningProgress}
           onSelectMission={startMissionRace}
           onOpenAssessment={() => {
             soundEngine.playClick();
@@ -316,6 +397,8 @@ export function App() {
           <TopHud
             mission={MISSIONS[missionId]}
             hud={hud}
+            situation={activeSituation}
+            feedback={activeFeedback}
             onOpenPause={handlePauseToggle}
           />
 
@@ -335,9 +418,16 @@ export function App() {
             <DiscoveryModal
               mission={MISSIONS[missionId]}
               summary={discoverySummary}
+              report={missionReport}
+              onDeviationTested={() => {
+                if (learningEngineRef.current) {
+                  setLearningProgress(learningEngineRef.current.recordDeviationVerified('pure_nash'));
+                }
+              }}
               onReplay={() => startMissionRace(missionId)}
               onNext={() => {
                 setDiscoverySummary(null);
+                setMissionReport(null);
                 if (missionId < 4) {
                   startMissionRace((missionId + 1) as MissionId);
                 } else {

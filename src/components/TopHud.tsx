@@ -1,12 +1,17 @@
+import type { LearningFeedbackMessage, StrategicSituation } from '../learning/types';
 import type { LiveHudSnapshot, MissionConfig } from '../types/game';
+import { DecisionIndicator } from './Learning/DecisionIndicator';
+import { StrategyFeedback } from './Learning/StrategyFeedback';
 
 interface TopHudProps {
   mission: MissionConfig;
   hud: LiveHudSnapshot;
+  situation?: StrategicSituation | null;
+  feedback?: LearningFeedbackMessage | null;
   onOpenPause: () => void;
 }
 
-export function TopHud({ mission, hud, onOpenPause }: TopHudProps) {
+export function TopHud({ mission, hud, situation, feedback, onOpenPause }: TopHudProps) {
   const rankOrdinal =
     hud.rankPosition === 1
       ? '1st'
@@ -142,7 +147,7 @@ export function TopHud({ mission, hud, onOpenPause }: TopHudProps) {
         </div>
       </div>
 
-      {/* Live non-blocking Game Theory split notification pill */}
+      {/* Non-blocking Integrated Learning Indicators & Race Alerts */}
       {hud.bannerText && (
         <div
           className="rounded-full border px-4 py-1 font-mono text-xs font-extrabold tracking-wide shadow-lg backdrop-blur-md"
@@ -155,6 +160,9 @@ export function TopHud({ mission, hud, onOpenPause }: TopHudProps) {
           {hud.bannerText}
         </div>
       )}
+
+      <DecisionIndicator situation={situation ?? null} />
+      <StrategyFeedback feedback={feedback ?? null} />
     </header>
   );
 }

@@ -203,7 +203,24 @@ export class GameSimulation {
   private dustAccum = 0;
   private wasBraking = false;
   private finishTriggered = false;
+  private activeApproachSplit: number | null = null;
+  private lastApproachBranch = -1;
   private onRaceFinishCallback: ((summary: RaceSummary) => void) | null = null;
+  private onApproachingSplitCallback: ((splitIdx: number, currentBranchIdx: number) => void) | null = null;
+  private onLeaveApproachCallback: (() => void) | null = null;
+  private onSplitResolvedCallback:
+    | ((event: {
+        splitIdx: number;
+        playerChoice: number;
+        opponentChoice: number;
+        rivalsOnSameBranch: number;
+        totalRivals: number;
+        costPlayer: number;
+        costAi: number;
+        repeatedSame?: boolean;
+        totalCityCost?: number;
+      }) => void)
+    | null = null;
 
   constructor(
     missionId: MissionId,
@@ -211,6 +228,19 @@ export class GameSimulation {
     viewportH: number,
     callbacks?: {
       onRaceFinish?: (summary: RaceSummary) => void;
+      onApproachingSplit?: (splitIdx: number, currentBranchIdx: number) => void;
+      onLeaveApproach?: () => void;
+      onSplitResolved?: (event: {
+        splitIdx: number;
+        playerChoice: number;
+        opponentChoice: number;
+        rivalsOnSameBranch: number;
+        totalRivals: number;
+        costPlayer: number;
+        costAi: number;
+        repeatedSame?: boolean;
+        totalCityCost?: number;
+      }) => void;
     }
   ) {
     this.missionId = missionId;
@@ -218,6 +248,9 @@ export class GameSimulation {
     this.routeCount = cfg.branches;
     this.roadLength = cfg.roadLength;
     this.onRaceFinishCallback = callbacks?.onRaceFinish ?? null;
+    this.onApproachingSplitCallback = callbacks?.onApproachingSplit ?? null;
+    this.onLeaveApproachCallback = callbacks?.onLeaveApproach ?? null;
+    this.onSplitResolvedCallback = callbacks?.onSplitResolved ?? null;
 
     this.branchSpeedFactors = Array.from({ length: this.routeCount }, () => 1.0);
     this.visual = {
@@ -468,8 +501,32 @@ export class GameSimulation {
     // 1. Live congestion calculation from local traffic density ahead of player
     this.updateLiveBranchCongestion(player.y);
 
-    // 2. Evaluate Game Theory split feedback as player crosses decision point
+    // 2. Evaluate Game Theory split approach & decision resolution
     const progressT = clamp(player.y / this.roadLength, 0, 1);
+    let approachingSplitId: number | null = null;
+    for (const sw of SPLIT_WINDOWS) {
+      const approachStart = Math.max(0.015, sw.startT - 0.045);
+      if (!this.resolvedSplits.has(sw.id) && progressT >= approachStart && progressT < sw.decisionT) {
+        approachingSplitId = sw.id;
+        break;
+      }
+    }
+
+    if (approachingSplitId !== null) {
+      if (
+        this.activeApproachSplit !== approachingSplitId ||
+        this.lastApproachBranch !== nearest.branchIdx
+      ) {
+        this.activeApproachSplit = approachingSplitId;
+        this.lastApproachBranch = nearest.branchIdx;
+        this.onApproachingSplitCallback?.(approachingSplitId, nearest.branchIdx);
+      }
+    } else if (this.activeApproachSplit !== null) {
+      this.activeApproachSplit = null;
+      this.lastApproachBranch = -1;
+      this.onLeaveApproachCallback?.();
+    }
+
     for (const sw of SPLIT_WINDOWS) {
       if (!this.resolvedSplits.has(sw.id) && progressT >= sw.decisionT) {
         this.resolvedSplits.add(sw.id);
@@ -671,6 +728,10 @@ export class GameSimulation {
   }
 
   private resolvePlayerSplitFeedback(splitIdx: number, playerBranch: number): void {
+    this.activeApproachSplit = null;
+    this.lastApproachBranch = -1;
+    this.onLeaveApproachCallback?.();
+
     this.splitChoices.push(playerBranch);
     const rivals = this.vehicles.filter((v) => v.role === 'ai');
 
@@ -686,27 +747,45 @@ export class GameSimulation {
             ?.splitChoices[splitIdx] ?? (playerBranch === 0 ? 1 : 0));
 
     if (this.missionId === 1) {
-      analyzePureNash2x2(MISSION_1_MATRIX);
+      const pureNash = analyzePureNash2x2(MISSION_1_MATRIX);
       this.aiSplitChoices.push(dominantAiBranch);
       this.visual.selectedAiRoute = dominantAiBranch;
       const pair = MISSION_1_MATRIX[playerBranch]![dominantAiBranch]!;
       this.splitPayoffCosts.push({ player: pair.cost1, ai: pair.cost2 });
 
-      if (rivalsOnSameBranch >= 3) {
+      const isEq = pureNash.pureNashCells.some(
+        (cell) => cell.row === playerBranch && cell.col === dominantAiBranch
+      );
+
+      if (!isEq || rivalsOnSameBranch >= 3) {
         this.branchSpeedFactors[playerBranch] = 0.74;
         this.branchSpeedFactors[1 - playerBranch] = 1.08;
         this.visual.nashRouteIndices = [];
-        this.showBanner(
-          `SPLIT ${splitIdx + 1}: ${rivalsOnSameBranch} RIVALS CROWDED YOU (${pair.cost1}m)!`,
-          2.4
-        );
+        if (!this.onSplitResolvedCallback) {
+          this.showBanner(
+            `SPLIT ${splitIdx + 1}: ${rivalsOnSameBranch} RIVALS CROWDED YOU (${pair.cost1}m)!`,
+            2.4
+          );
+        }
       } else {
         this.branchSpeedFactors[playerBranch] = 1.07;
         this.branchSpeedFactors[1 - playerBranch] = 0.94;
         this.visual.nashRouteIndices = [0, 1];
         soundEngine.playTollPing();
-        this.showBanner(`SPLIT ${splitIdx + 1}: PURE NASH CLEAR LANE!`, 2.3);
+        if (!this.onSplitResolvedCallback) {
+          this.showBanner(`SPLIT ${splitIdx + 1}: PURE NASH CLEAR LANE!`, 2.3);
+        }
       }
+
+      this.onSplitResolvedCallback?.({
+        splitIdx,
+        playerChoice: playerBranch,
+        opponentChoice: dominantAiBranch,
+        rivalsOnSameBranch,
+        totalRivals: rivals.length,
+        costPlayer: pair.cost1,
+        costAi: pair.cost2,
+      });
     } else if (this.missionId === 2) {
       this.aiSplitChoices.push(dominantAiBranch);
       this.visual.selectedAiRoute = dominantAiBranch;
@@ -718,12 +797,27 @@ export class GameSimulation {
       if (repeatedSame && rivalsOnSameBranch >= 2) {
         this.branchSpeedFactors[playerBranch] = 0.71;
         this.branchSpeedFactors[1 - playerBranch] = 1.07;
-        this.showBanner(`PREDICTED! ADAPTIVE DRIVERS BLOCKED YOU`, 2.4);
+        if (!this.onSplitResolvedCallback) {
+          this.showBanner(`PREDICTED! ADAPTIVE DRIVERS BLOCKED YOU`, 2.4);
+        }
       } else {
         this.branchSpeedFactors[playerBranch] = 1.06;
         soundEngine.playTollPing();
-        this.showBanner(`UNPREDICTABLE MIX! OUTSMARTED THE PACK`, 2.2);
+        if (!this.onSplitResolvedCallback) {
+          this.showBanner(`UNPREDICTABLE MIX! OUTSMARTED THE PACK`, 2.2);
+        }
       }
+
+      this.onSplitResolvedCallback?.({
+        splitIdx,
+        playerChoice: playerBranch,
+        opponentChoice: dominantAiBranch,
+        rivalsOnSameBranch,
+        totalRivals: rivals.length,
+        costPlayer: pair.cost1,
+        costAi: pair.cost2,
+        repeatedSame,
+      });
     } else if (this.missionId === 3) {
       const aiCol: number = splitIdx === 0 ? 2 : 1;
       this.aiSplitChoices.push(aiCol);
@@ -737,13 +831,29 @@ export class GameSimulation {
       this.branchSpeedFactors = [0.95, 1.08, 0.56];
 
       if (playerBranch === 2) {
-        this.showBanner(`R3 OLD TUNNEL JAMMED (${pair.cost1}m) — STRICTLY DOMINATED!`, 2.4);
+        if (!this.onSplitResolvedCallback) {
+          this.showBanner(`R3 OLD TUNNEL JAMMED (${pair.cost1}m) — STRICTLY DOMINATED!`, 2.4);
+        }
       } else if (playerBranch === 1) {
         soundEngine.playTollPing();
-        this.showBanner(`MIDTOWN AVE (R2) — DOMINANT CLEAR CORRIDOR!`, 2.3);
+        if (!this.onSplitResolvedCallback) {
+          this.showBanner(`MIDTOWN AVE (R2) — DOMINANT CLEAR CORRIDOR!`, 2.3);
+        }
       } else {
-        this.showBanner(`NORTH EXPRESS (R1) — MIDTOWN IS EVEN CLEARER!`, 2.1);
+        if (!this.onSplitResolvedCallback) {
+          this.showBanner(`NORTH EXPRESS (R1) — MIDTOWN IS EVEN CLEARER!`, 2.1);
+        }
       }
+
+      this.onSplitResolvedCallback?.({
+        splitIdx,
+        playerChoice: playerBranch,
+        opponentChoice: aiCol,
+        rivalsOnSameBranch,
+        totalRivals: rivals.length,
+        costPlayer: pair.cost1,
+        costAi: pair.cost2,
+      });
     } else {
       const configs = buildParetoCityConfigs();
       const balancedRivals = rivals.filter(
@@ -754,8 +864,9 @@ export class GameSimulation {
       const matched = configs.find(
         (c) => c.choices[0] === pChar && c.choices[1] === d2Char && c.choices[2] === 'E'
       );
-      this.aiSplitChoices.push(d2Char === 'B' ? 1 : 0);
-      this.visual.selectedAiRoute = d2Char === 'B' ? 1 : 0;
+      const aiChoice = d2Char === 'B' ? 1 : 0;
+      this.aiSplitChoices.push(aiChoice);
+      this.visual.selectedAiRoute = aiChoice;
 
       const pCost = matched ? matched.costs[0] : playerBranch === 0 ? 13 : 9;
       const aiCost = matched ? matched.costs[1] : d2Char === 'E' ? 14 : 9;
@@ -763,12 +874,27 @@ export class GameSimulation {
 
       if (playerBranch === 0) {
         this.branchSpeedFactors = [0.68, 1.07];
-        this.showBanner(`SELFISH EXPRESSWAY CONGESTION (${matched?.totalCost ?? 42}m)!`, 2.4);
+        if (!this.onSplitResolvedCallback) {
+          this.showBanner(`SELFISH EXPRESSWAY CONGESTION (${matched?.totalCost ?? 42}m)!`, 2.4);
+        }
       } else {
         this.branchSpeedFactors = [0.76, 1.08];
         soundEngine.playTollPing();
-        this.showBanner(`BALANCED RING! CITY FLOW BOOST (${matched?.totalCost ?? 27}m)`, 2.3);
+        if (!this.onSplitResolvedCallback) {
+          this.showBanner(`BALANCED RING! CITY FLOW BOOST (${matched?.totalCost ?? 27}m)`, 2.3);
+        }
       }
+
+      this.onSplitResolvedCallback?.({
+        splitIdx,
+        playerChoice: playerBranch,
+        opponentChoice: aiChoice,
+        rivalsOnSameBranch,
+        totalRivals: rivals.length,
+        costPlayer: pCost,
+        costAi: aiCost,
+        totalCityCost: matched?.totalCost,
+      });
     }
   }
 
@@ -972,9 +1098,13 @@ export class GameSimulation {
     let experiencedNote = '';
 
     if (this.missionId === 1) {
-      const nashSplits = this.splitChoices.filter((c, idx) => c !== this.aiSplitChoices[idx]).length;
+      const pureNash = analyzePureNash2x2(MISSION_1_MATRIX);
+      const nashSplits = this.splitChoices.filter((c, idx) => {
+        const aiC = this.aiSplitChoices[idx];
+        return pureNash.pureNashCells.some((cell) => cell.row === c && cell.col === aiC);
+      }).length;
       theoryScore = Math.round((nashSplits / 3) * 58 + (rankPosition <= 2 ? 42 : 20));
-      experiencedNote = `You hit ${nashSplits}/3 non-congested Pure Nash splits (${avgPlayerCost.toFixed(1)} min avg payoff) across ${totalRacers} racers.`;
+      experiencedNote = `You hit ${nashSplits}/3 Pure Nash Equilibrium splits (${avgPlayerCost.toFixed(1)} min avg commute) across ${totalRacers} racers.`;
     } else if (this.missionId === 2) {
       const counts = [0, 0];
       for (const c of this.splitChoices) counts[c] = (counts[c] ?? 0) + 1;

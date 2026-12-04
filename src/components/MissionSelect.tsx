@@ -1,8 +1,11 @@
 import { MISSIONS } from '../game/missions';
+import type { LearningProgressState } from '../learning/types';
 import type { MissionId, SaveDataV2 } from '../types/game';
+import { LearningProgress } from './Learning/LearningProgress';
 
 interface MissionSelectProps {
   save: SaveDataV2;
+  learningProgress?: LearningProgressState;
   onSelectMission: (id: MissionId) => void;
   onOpenAssessment: () => void;
   onBack: () => void;
@@ -12,6 +15,7 @@ const MISSION_IDS: MissionId[] = [1, 2, 3, 4];
 
 export function MissionSelect({
   save,
+  learningProgress,
   onSelectMission,
   onOpenAssessment,
   onBack,
@@ -60,6 +64,8 @@ export function MissionSelect({
             </button>
           </div>
         </div>
+
+        {learningProgress && <LearningProgress progress={learningProgress} />}
 
         <div className="grid gap-4 sm:grid-cols-2">
           {MISSION_IDS.map((id) => {
