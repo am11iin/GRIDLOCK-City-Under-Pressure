@@ -125,6 +125,12 @@ export interface SaveDataV2 {
   totalScore: number;
 }
 
+export interface MiniMapDot {
+  x: number;
+  y: number;
+  isRival: boolean;
+}
+
 export interface LiveHudSnapshot {
   elapsedSec: number;
   targetTimeSec: number;
@@ -137,4 +143,9 @@ export interface LiveHudSnapshot {
   braking: boolean;
   currentBranchLabel: string;
   bannerText: string | null;
+  playerX: number;
+  playerY: number;
+  roadLength: number;
+  routeCount: 2 | 3;
+  rivalsMapDots: MiniMapDot[];
 }

@@ -8,839 +8,798 @@ import {
   getSplitEnvelope,
   SPLIT_WINDOWS,
 } from '../game/roadGeometry';
-import { packColor, SUMMER_PALETTE, unpackRGBA, type CityPalette } from '../game/seasons';
 import type { MissionId } from '../types/game';
-import { getCarSprite, getGlyph, type CarColorKey } from './PixelSprites';
+import type { CarColorKey } from './PixelSprites';
 
-const HORIZON_Y = 48;
-const PLAYER_SCREEN_Y = 214;
-const PERSPECTIVE_PAD = 16;
-const REF_SPAN = PLAYER_SCREEN_Y - HORIZON_Y + PERSPECTIVE_PAD;
-const Z_REF = 105;
-const Z_OFFSET = 37;
-
-function lerpChannel(a: number, b: number, t: number): number {
-  return Math.round(a + (b - a) * t);
+interface CarBodyColors {
+  main: string;
+  light: string;
+  dark: string;
+  glow: string;
 }
 
-function blendColor(colA: number, colB: number, t: number): number {
-  if (t <= 0) return colA;
-  if (t >= 1) return colB;
-  const [r1, g1, b1] = unpackRGBA(colA);
-  const [r2, g2, b2] = unpackRGBA(colB);
-  return packColor(lerpChannel(r1, r2, t), lerpChannel(g1, g2, t), lerpChannel(b1, b2, t));
-}
+const CAR_SHADE_MAP: Record<CarColorKey, CarBodyColors> = {
+  red: { main: '#ef4444', light: '#fca5a5', dark: '#991b1b', glow: 'rgba(239, 68, 68, 0.45)' },
+  player: { main: '#06b6d4', light: '#a5f3fc', dark: '#155e75', glow: 'rgba(34, 211, 238, 0.45)' },
+  amber: { main: '#f59e0b', light: '#fde68a', dark: '#92400e', glow: 'rgba(245, 158, 11, 0.4)' },
+  emerald: { main: '#10b981', light: '#a7f3d0', dark: '#065f46', glow: 'rgba(16, 185, 129, 0.4)' },
+  violet: { main: '#a855f7', light: '#e9d5ff', dark: '#581c87', glow: 'rgba(168, 85, 247, 0.4)' },
+  white: { main: '#e2e8f0', light: '#ffffff', dark: '#64748b', glow: 'rgba(226, 232, 240, 0.35)' },
+  rival: { main: '#fb7185', light: '#fecdd3', dark: '#9f1239', glow: 'rgba(251, 113, 133, 0.4)' },
+};
+
+const CAR_BASE_W = 14;
+const CAR_BASE_H = 26;
 
 /**
- * Pseudo-3D arcade software renderer using a direct Uint32Array ImageData buffer.
- * Projects the multi-split highway, alternating terrain speed bands, extruded 3D city blocks,
- * highway lamp posts, overhead arches, and scaled vehicles toward a Downtown horizon.
+ * High-definition 3D perspective arcade Canvas 2D renderer.
+ * Renders a night/twilight urban skyline with illuminated skyscrapers, neon tower, Ferris wheel,
+ * shimmering waterfront reflections, wet-asphalt 3D multi-split highway, metallic guardrails,
+ * green overhead highway gantry signs, warm orange streetlamps, and shaded 3D sports coupes.
  */
 export class PixelRenderer {
-  private offscreen: HTMLCanvasElement;
-  private offCtx: CanvasRenderingContext2D;
-  private imageData: ImageData;
-  private buf32: Uint32Array;
   public bufW: number;
   public bufH: number;
+
+  private skyCacheCanvas: HTMLCanvasElement;
+  private skyCacheKey = '';
 
   constructor(initialW = 480, initialH = 270) {
     this.bufW = initialW;
     this.bufH = initialH;
-    this.offscreen = document.createElement('canvas');
-    this.offscreen.width = initialW;
-    this.offscreen.height = initialH;
-    const ctx = this.offscreen.getContext('2d');
-    if (!ctx) throw new Error('Could not acquire 2D context for offscreen pixel buffer');
-    this.offCtx = ctx;
-    this.imageData = this.offCtx.createImageData(initialW, initialH);
-    this.buf32 = new Uint32Array(this.imageData.data.buffer);
+    this.skyCacheCanvas = document.createElement('canvas');
   }
 
-  public syncBufferSize(displayWidth: number, displayHeight: number): void {
-    if (displayWidth <= 0 || displayHeight <= 0) return;
-    const targetH = 270;
-    const aspect = displayWidth / displayHeight;
-    const targetW = Math.max(380, Math.min(580, Math.round(targetH * aspect)));
-    if (targetW !== this.bufW || targetH !== this.bufH) {
-      this.bufW = targetW;
-      this.bufH = targetH;
-      this.offscreen.width = targetW;
-      this.offscreen.height = targetH;
-      this.imageData = this.offCtx.createImageData(targetW, targetH);
-      this.buf32 = new Uint32Array(this.imageData.data.buffer);
-    }
+  private syncViewport(targetCanvas: HTMLCanvasElement): { W: number; H: number; horizonY: number } {
+    const targetW = Math.max(640, targetCanvas.width || 960);
+    const targetH = Math.max(360, targetCanvas.height || 540);
+    const aspect = targetW / Math.max(1, targetH);
+    this.bufH = 270;
+    this.bufW = Math.max(380, Math.min(580, Math.round(270 * aspect)));
+    return {
+      W: targetCanvas.width,
+      H: targetCanvas.height,
+      horizonY: Math.round(targetCanvas.height * 0.235),
+    };
   }
 
-  private projectWorldY(wy: number, camY: number): { sy: number; scale: number } | null {
+  private projectWorldY(
+    wy: number,
+    camY: number,
+    H: number,
+    horizonY: number
+  ): { sy: number; scale: number } | null {
     const z = wy - camY;
-    const denom = z + Z_OFFSET;
-    if (denom <= 6) return null;
-    const scale = Z_REF / denom;
-    if (scale < 0.08 || scale > 1.75) return null;
-    const sy = Math.round(HORIZON_Y + scale * REF_SPAN - PERSPECTIVE_PAD);
+    const denom = z + 42;
+    if (denom <= 8) return null;
+    const scale = 112 / denom;
+    if (scale < 0.07 || scale > 1.9) return null;
+    const playerScreenY = H * 0.79;
+    const pad = H * 0.06;
+    const refSpan = playerScreenY - horizonY + pad;
+    const sy = horizonY + scale * refSpan - pad;
     return { sy, scale };
   }
 
-  private setPx(x: number, y: number, color: number): void {
-    if (x < 0 || x >= this.bufW || y < 0 || y >= this.bufH) return;
-    this.buf32[y * this.bufW + x] = color;
+  private worldYFromScreenY(sy: number, camY: number, H: number, horizonY: number): { wy: number; scale: number } {
+    const playerScreenY = H * 0.79;
+    const pad = H * 0.06;
+    const refSpan = playerScreenY - horizonY + pad;
+    const scale = Math.max(0.06, (sy - horizonY + pad) / Math.max(1, refSpan));
+    const z = 112 / scale - 42;
+    return { wy: camY + z, scale };
   }
 
-  private addLightPx(x: number, y: number, rAdd: number, gAdd: number, bAdd: number): void {
-    if (x < 0 || x >= this.bufW || y < 0 || y >= this.bufH) return;
-    const idx = y * this.bufW + x;
-    const [r, g, b] = unpackRGBA(this.buf32[idx]!);
-    this.buf32[idx] = packColor(
-      Math.min(255, r + rAdd),
-      Math.min(255, g + gAdd),
-      Math.min(255, b + bAdd),
-      255
-    );
-  }
+  private ensureSkyCache(W: number, horizonY: number, missionId: MissionId): void {
+    const key = `${W}x${horizonY}-m${missionId}`;
+    if (this.skyCacheKey === key) return;
+    this.skyCacheKey = key;
 
-  private fillRect(x: number, y: number, w: number, h: number, color: number): void {
-    const x0 = Math.max(0, Math.floor(x));
-    const y0 = Math.max(0, Math.floor(y));
-    const x1 = Math.min(this.bufW, Math.floor(x + w));
-    const y1 = Math.min(this.bufH, Math.floor(y + h));
-    for (let py = y0; py < y1; py++) {
-      const rowOffset = py * this.bufW;
-      for (let px = x0; px < x1; px++) {
-        this.buf32[rowOffset + px] = color;
-      }
-    }
-  }
+    this.skyCacheCanvas.width = W;
+    this.skyCacheCanvas.height = Math.max(80, horizonY + 18);
+    const ctx = this.skyCacheCanvas.getContext('2d');
+    if (!ctx) return;
 
-  private drawCircle(cx: number, cy: number, radius: number, color: number): void {
-    const r2 = radius * radius;
-    const x0 = Math.max(0, Math.floor(cx - radius));
-    const x1 = Math.min(this.bufW - 1, Math.ceil(cx + radius));
-    const y0 = Math.max(0, Math.floor(cy - radius));
-    const y1 = Math.min(this.bufH - 1, Math.ceil(cy + radius));
-    for (let py = y0; py <= y1; py++) {
-      const dy = py - cy;
-      for (let px = x0; px <= x1; px++) {
-        const dx = px - cx;
-        if (dx * dx + dy * dy <= r2) {
-          this.buf32[py * this.bufW + px] = color;
-        }
-      }
-    }
-  }
-
-  private drawMiniText(text: string, startX: number, startY: number, color: number, scale = 1): void {
-    let cursor = Math.round(startX);
-    const yBase = Math.round(startY);
-    for (let i = 0; i < text.length; i++) {
-      const glyph = getGlyph(text[i]!);
-      if (glyph) {
-        for (let gy = 0; gy < 5; gy++) {
-          const rowBits = glyph[gy]!;
-          for (let gx = 0; gx < 3; gx++) {
-            if ((rowBits >> (2 - gx)) & 1) {
-              if (scale === 1) this.setPx(cursor + gx, yBase + gy, color);
-              else this.fillRect(cursor + gx * scale, yBase + gy * scale, scale, scale, color);
-            }
-          }
-        }
-      }
-      cursor += 4 * scale;
-    }
-  }
-
-  /**
-   * Renders the 3D Sky & Distant Downtown Skyline above HORIZON_Y with mission-specific lighting.
-   */
-  private drawSkyAndSkyline(camXOffset: number, missionId: MissionId = 1): void {
-    const W = this.bufW;
-    const halfW = W >> 1;
     const theme = MISSION_THEMES[missionId];
     const [tr, tg, tb] = theme.skyTopRGB;
     const [br, bg, bb] = theme.skyBottomRGB;
     const [sr, sg, sb] = theme.sunRGB;
     const [lr, lg, lb] = theme.horizonLineRGB;
 
-    for (let sy = 0; sy < HORIZON_Y; sy++) {
-      const t = sy / HORIZON_Y;
-      const r = lerpChannel(tr, br, t * t);
-      const g = lerpChannel(tg, bg, t);
-      const b = lerpChannel(tb, bb, t);
-      const skyCol = packColor(r, g, b);
-      const rowOff = sy * W;
-      for (let sx = 0; sx < W; sx++) {
-        this.buf32[rowOff + sx] = skyCol;
-      }
+    const grad = ctx.createLinearGradient(0, 0, 0, horizonY);
+    grad.addColorStop(0, `rgb(${tr}, ${tg}, ${tb})`);
+    grad.addColorStop(0.65, `rgb(${Math.round((tr + br) * 0.5)}, ${Math.round((tg + bg) * 0.5)}, ${Math.round((tb + bb) * 0.5)})`);
+    grad.addColorStop(1, `rgb(${br}, ${bg}, ${bb})`);
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, horizonY + 10);
+
+    // Subtle stars
+    ctx.fillStyle = 'rgba(240, 249, 255, 0.55)';
+    for (let i = 0; i < 42; i++) {
+      const sx = ((i * 197 + 41) % 997) / 997 * W;
+      const sy = ((i * 131 + 17) % 883) / 883 * (horizonY * 0.65);
+      ctx.fillRect(sx, sy, i % 3 === 0 ? 2 : 1.2, i % 3 === 0 ? 2 : 1.2);
     }
 
-    // Warm horizon sun / neon atmospheric glow
-    const sunX = halfW - Math.round(camXOffset * 0.15);
-    const sunY = HORIZON_Y - 6;
-    for (let sy = Math.max(4, sunY - 20); sy < HORIZON_Y; sy++) {
-      const dy = sy - sunY;
-      for (let sx = Math.max(0, sunX - 38); sx < Math.min(W, sunX + 38); sx++) {
-        const dx = sx - sunX;
-        const dist2 = dx * dx + dy * dy * 2.2;
-        if (dist2 < 120) {
-          this.addLightPx(sx, sy, Math.round(sr * 0.35), Math.round(sg * 0.35), Math.round(sb * 0.35));
-        } else if (dist2 < 650) {
-          const fall = (1 - dist2 / 650) * 0.18;
-          this.addLightPx(sx, sy, Math.round(sr * fall), Math.round(sg * fall), Math.round(sb * fall));
-        }
-      }
-    }
+    // Distant glowing horizon aura
+    const glow = ctx.createRadialGradient(W * 0.5, horizonY, 8, W * 0.5, horizonY, W * 0.45);
+    glow.addColorStop(0, `rgba(${sr}, ${sg}, ${sb}, 0.35)`);
+    glow.addColorStop(0.5, `rgba(${lr}, ${lg}, ${lb}, 0.16)`);
+    glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, W, horizonY + 8);
 
-    // Distant Downtown Skyline silhouettes with lit neon windows
-    const towerSpec = [
-      { ox: -195, w: 22, h: 24 },
-      { ox: -165, w: 16, h: 31 },
-      { ox: -135, w: 24, h: 19 },
-      { ox: -102, w: 18, h: 28 },
-      { ox: -72, w: 20, h: 22 },
-      { ox: -42, w: 15, h: 34 },
-      { ox: -16, w: 22, h: 29 },
-      { ox: 14, w: 18, h: 36 },
-      { ox: 44, w: 24, h: 25 },
-      { ox: 76, w: 16, h: 31 },
-      { ox: 105, w: 22, h: 21 },
-      { ox: 138, w: 18, h: 29 },
-      { ox: 170, w: 24, h: 23 },
-    ];
+    // City skyscrapers across horizon
+    const buildingCount = 34;
+    for (let i = 0; i < buildingCount; i++) {
+      const bw = W * (0.02 + ((i * 7) % 5) * 0.006);
+      const bh = horizonY * (0.28 + ((i * 19) % 11) * 0.055);
+      const bx = (i / buildingCount) * W - 6;
+      const by = horizonY - bh;
 
-    const bCol = packColor(15, 24, 44);
-    const bSide = packColor(10, 18, 34);
-    const winAccent = packColor(lr, lg, lb);
-    const winWarm = packColor(sr, sg, sb);
+      ctx.fillStyle = i % 3 === 0 ? '#0b1730' : '#0f1f3d';
+      ctx.fillRect(bx, by, bw, bh + 4);
+      ctx.fillStyle = 'rgba(255,255,255,0.06)';
+      ctx.fillRect(bx, by, bw, 2);
 
-    for (let i = 0; i < towerSpec.length; i++) {
-      const sp = towerSpec[i]!;
-      const bx = halfW + sp.ox - Math.round(camXOffset * 0.25);
-      const topY = HORIZON_Y - sp.h;
-      this.fillRect(bx, topY, sp.w, sp.h, bCol);
-      this.fillRect(bx + sp.w - 4, topY + 2, 4, sp.h - 2, bSide);
-      for (let wy = topY + 4; wy < HORIZON_Y - 3; wy += 4) {
-        for (let wx = bx + 3; wx < bx + sp.w - 6; wx += 4) {
-          if (((wx * 13 + wy * 7 + i) & 3) === 0) {
-            this.setPx(wx, wy, ((i + wy) & 1) === 0 ? winAccent : winWarm);
+      // Lit neon windows
+      const winCol = i % 4 === 0 ? `rgba(${lr}, ${lg}, ${lb}, 0.7)` : i % 3 === 0 ? 'rgba(250, 204, 21, 0.55)' : 'rgba(56, 189, 248, 0.5)';
+      ctx.fillStyle = winCol;
+      for (let wy = by + 5; wy < horizonY - 4; wy += 6) {
+        for (let wx = bx + 3; wx < bx + bw - 4; wx += 5) {
+          if (((Math.floor(wx) * 13 + Math.floor(wy) * 7 + i) & 3) !== 0) {
+            ctx.fillRect(wx, wy, 2.2, 2.6);
           }
         }
       }
     }
 
-    // Crisp horizon separator line
-    const horCol = packColor(lr, lg, lb);
-    const rowOff = (HORIZON_Y - 1) * W;
-    for (let sx = 0; sx < W; sx++) {
-      this.buf32[rowOff + sx] = blendColor(this.buf32[rowOff + sx]!, horCol, 0.42);
+    // Iconic glowing Neon Spire Tower (center-right)
+    const towerX = W * 0.725;
+    const spireH = horizonY * 0.92;
+    ctx.fillStyle = '#112244';
+    ctx.fillRect(towerX - 3, horizonY - spireH, 6, spireH);
+    ctx.beginPath();
+    ctx.ellipse(towerX, horizonY - spireH * 0.65, 14, 5, 0, 0, Math.PI * 2);
+    ctx.fillStyle = `rgb(${lr}, ${lg}, ${lb})`;
+    ctx.fill();
+    ctx.fillStyle = '#f43f5e';
+    ctx.fillRect(towerX - 1, horizonY - spireH - 12, 2, 12);
+
+    // Neon Ferris Wheel on the right waterfront
+    const fwX = W * 0.89;
+    const fwY = horizonY - horizonY * 0.34;
+    const fwR = horizonY * 0.28;
+    ctx.strokeStyle = 'rgba(232, 121, 249, 0.85)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(fwX, fwY, fwR, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.55)';
+    ctx.lineWidth = 1;
+    for (let s = 0; s < 8; s++) {
+      const a = (s / 8) * Math.PI * 2;
+      ctx.beginPath();
+      ctx.moveTo(fwX, fwY);
+      ctx.lineTo(fwX + Math.cos(a) * fwR, fwY + Math.sin(a) * fwR);
+      ctx.stroke();
+    }
+
+    // Horizon neon accent trim
+    ctx.fillStyle = `rgba(${lr}, ${lg}, ${lb}, 0.55)`;
+    ctx.fillRect(0, horizonY - 1, W, 2);
+  }
+
+  private drawWaterfrontReflection(ctx: CanvasRenderingContext2D, W: number, H: number, horizonY: number, timeSec: number): void {
+    const riverTop = horizonY;
+    const riverH = H * 0.24;
+    const grad = ctx.createLinearGradient(W * 0.68, riverTop, W, riverTop + riverH);
+    grad.addColorStop(0, 'rgba(10, 24, 52, 0.0)');
+    grad.addColorStop(0.28, 'rgba(10, 24, 52, 0.88)');
+    grad.addColorStop(1, 'rgba(6, 14, 34, 0.0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(W * 0.68, riverTop, W * 0.32, riverH);
+
+    // Shimmering neon water ripples on the right
+    for (let i = 0; i < 22; i++) {
+      const ry = riverTop + 4 + (i / 22) * (riverH * 0.8);
+      const wave = Math.sin(timeSec * 3.2 + i * 1.1) * 8;
+      const rx = W * 0.78 + (i % 5) * (W * 0.04) + wave;
+      const rw = 12 + (i % 4) * 10;
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(232, 121, 249, 0.28)' : 'rgba(56, 189, 248, 0.25)';
+      ctx.fillRect(rx, ry, rw, 2);
     }
   }
 
-  /**
-   * Perspective-scaled, inverse-affine car renderer with 3D undercarriage shadow & roof elevation.
-   */
-  private drawScaledRotatedCar(
+  private drawOverheadSign(
+    ctx: CanvasRenderingContext2D,
+    cx: number,
+    sy: number,
+    spanHalf: number,
+    scale: number,
+    panels: readonly string[]
+  ): void {
+    if (scale < 0.14 || sy < 30) return;
+    const archH = Math.max(18, 54 * scale);
+    const pillarW = Math.max(2.5, 6 * scale);
+    const barH = Math.max(8, 22 * scale);
+
+    ctx.fillStyle = '#475569';
+    ctx.fillRect(cx - spanHalf - pillarW, sy - archH, pillarW, archH);
+    ctx.fillRect(cx + spanHalf, sy - archH, pillarW, archH);
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(cx - spanHalf - pillarW, sy - archH + 3 * scale, spanHalf * 2 + pillarW * 2, Math.max(2, 4 * scale));
+
+    const panelCount = panels.length;
+    const gap = Math.max(3, 6 * scale);
+    const totalW = spanHalf * 1.75;
+    const pw = (totalW - gap * (panelCount - 1)) / panelCount;
+    const startX = cx - totalW * 0.5;
+
+    for (let i = 0; i < panelCount; i++) {
+      const px = startX + i * (pw + gap);
+      const py = sy - archH - barH * 0.25;
+      ctx.fillStyle = '#065f46';
+      ctx.strokeStyle = '#e2e8f0';
+      ctx.lineWidth = Math.max(1, 1.5 * scale);
+      ctx.beginPath();
+      ctx.roundRect(px, py, pw, barH, Math.max(2, 3 * scale));
+      ctx.fill();
+      ctx.stroke();
+
+      if (scale > 0.28) {
+        ctx.fillStyle = '#f8fafc';
+        ctx.font = `800 ${Math.max(7, Math.round(10 * scale))}px system-ui, sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(panels[i]!, px + pw * 0.5, py + barH * 0.52, pw - 4);
+      }
+    }
+  }
+
+  private drawTree3D(ctx: CanvasRenderingContext2D, x: number, y: number, scale: number, seed: number): void {
+    if (scale < 0.1) return;
+    const r = Math.max(3, (12 + (seed % 4)) * scale);
+    const trunkH = Math.max(3, 10 * scale);
+    ctx.fillStyle = 'rgba(0,0,0,0.4)';
+    ctx.beginPath();
+    ctx.ellipse(x + 2 * scale, y + 1, r * 0.9, r * 0.4, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#451a03';
+    ctx.fillRect(x - 1.5 * scale, y - trunkH, 3 * scale, trunkH);
+
+    const grad = ctx.createRadialGradient(x - r * 0.25, y - trunkH - r * 0.6, r * 0.1, x, y - trunkH - r * 0.4, r);
+    grad.addColorStop(0, '#4ade80');
+    grad.addColorStop(0.55, '#15803d');
+    grad.addColorStop(1, '#052e16');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(x, y - trunkH - r * 0.45, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  private drawLampPost3D(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    scale: number,
+    sideDir: -1 | 1,
+    roadX: number
+  ): void {
+    if (scale < 0.13) return;
+    const poleH = Math.max(8, 36 * scale);
+    const armW = Math.max(4, 12 * scale) * (sideDir === -1 ? 1 : -1);
+
+    ctx.strokeStyle = '#64748b';
+    ctx.lineWidth = Math.max(1, 2.2 * scale);
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x, y - poleH);
+    ctx.lineTo(x + armW, y - poleH);
+    ctx.stroke();
+
+    const bulbX = x + armW;
+    const bulbY = y - poleH;
+    const glow = ctx.createRadialGradient(bulbX, bulbY, 1, bulbX, bulbY, Math.max(6, 18 * scale));
+    glow.addColorStop(0, 'rgba(255, 240, 180, 0.95)');
+    glow.addColorStop(0.35, 'rgba(251, 146, 60, 0.45)');
+    glow.addColorStop(1, 'rgba(251, 146, 60, 0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(bulbX, bulbY, Math.max(6, 18 * scale), 0, Math.PI * 2);
+    ctx.fill();
+
+    // Warm asphalt light pool
+    const pool = ctx.createRadialGradient(roadX, y, 2, roadX, y, Math.max(10, 32 * scale));
+    pool.addColorStop(0, 'rgba(251, 146, 60, 0.2)');
+    pool.addColorStop(1, 'rgba(251, 146, 60, 0)');
+    ctx.fillStyle = pool;
+    ctx.beginPath();
+    ctx.ellipse(roadX, y, Math.max(10, 32 * scale), Math.max(4, 12 * scale), 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  private drawSportsCar3D(
+    ctx: CanvasRenderingContext2D,
     sx: number,
     sy: number,
     colorKey: CarColorKey,
     braking: boolean,
     angle: number,
-    scale: number
-  ): void {
-    const sprite = getCarSprite(colorKey, braking);
-    const { width, height, pixels } = sprite;
-    const invScale = 1 / Math.max(0.2, scale);
-    const cx = Math.round(sx);
-    const cy = Math.round(sy);
-    const halfW = (width - 1) * 0.5;
-    const halfH = (height - 1) * 0.5;
-
-    // 3D ground contact shadow (offset downward-right)
-    const shW = Math.max(3, Math.round(width * scale * 0.95));
-    const shH = Math.max(3, Math.round(height * scale * 0.85));
-    this.fillRect(cx - (shW >> 1) + 1, cy - (shH >> 1) + Math.max(1, Math.round(2 * scale)), shW, shH, packColor(5, 9, 14));
-
-    // Subtle 3D chassis thickness lift
-    const liftY = Math.round(1.8 * scale);
-    const drawCy = cy - liftY;
-
-    const cosA = Math.cos(angle);
-    const sinA = Math.sin(angle);
-    const outW = width * scale;
-    const outH = height * scale;
-    const radius = Math.ceil(Math.hypot(outW * 0.5, outH * 0.5)) + 1;
-    const minY = Math.max(HORIZON_Y - 2, drawCy - radius);
-    const maxY = Math.min(this.bufH - 1, drawCy + radius);
-    const minX = Math.max(0, cx - radius);
-    const maxX = Math.min(this.bufW - 1, cx + radius);
-
-    for (let destY = minY; destY <= maxY; destY++) {
-      const dy = (destY - drawCy) * invScale;
-      const rowOff = destY * this.bufW;
-      for (let destX = minX; destX <= maxX; destX++) {
-        const dx = (destX - cx) * invScale;
-        const srcX = Math.round(dx * cosA + dy * sinA + halfW);
-        const srcY = Math.round(-dx * sinA + dy * cosA + halfH);
-        if (srcX >= 0 && srcX < width && srcY >= 0 && srcY < height) {
-          const col = pixels[srcY * width + srcX]!;
-          if (col !== 0) {
-            this.buf32[rowOff + destX] = col;
-          }
-        }
-      }
-    }
-  }
-
-  private drawHeadlightCone(sx: number, sy: number, angle: number, scale: number, pal: CityPalette): void {
-    const [hr, hg, hb] = pal.headlightRGB;
-    const sinA = Math.sin(angle);
-    const cosA = Math.cos(angle);
-    const baseX = sx + sinA * 9 * scale;
-    const baseY = sy - cosA * 9 * scale;
-    const coneHeight = Math.round(34 * scale);
-
-    for (let d = 1; d <= coneHeight; d++) {
-      const cx = baseX + sinA * d;
-      const cy = baseY - cosA * d;
-      const py = Math.round(cy);
-      if (py < HORIZON_Y || py >= this.bufH) continue;
-      const halfSpan = Math.round((3 + d * 0.34) * Math.max(0.5, scale));
-      const falloff = (1 - d / coneHeight) * 0.24;
-      const rAdd = Math.round(hr * falloff);
-      const gAdd = Math.round(hg * falloff);
-      const bAdd = Math.round(hb * falloff);
-      const centerPx = Math.round(cx);
-      for (let dx = -halfSpan; dx <= halfSpan; dx++) {
-        const px = centerPx + dx;
-        if (px >= 0 && px < this.bufW) {
-          this.addLightPx(px, py, rAdd, gAdd, bAdd);
-        }
-      }
-    }
-  }
-
-  /**
-   * True 3D extruded building with depth side-wall facing the road center + roof + lit windows.
-   */
-  private drawBuilding3D(
-    x: number,
-    y: number,
-    baseW: number,
-    baseH: number,
     scale: number,
-    seed: number,
-    pal: CityPalette,
-    sideDir: -1 | 1 // -1 if left of road (depth extends right), +1 if right (depth extends left)
+    isPlayer: boolean
   ): void {
-    const w = Math.max(6, Math.round(baseW * scale));
-    const h = Math.max(6, Math.round(baseH * scale));
-    const height3D = Math.max(5, Math.round((14 + (seed % 12)) * scale));
-    if (y + h < HORIZON_Y || y - height3D > this.bufH + 20) return;
+    const shade = CAR_SHADE_MAP[colorKey];
+    const w = CAR_BASE_W * scale;
+    const h = CAR_BASE_H * scale;
 
-    const x0 = Math.round(x - w / 2);
-    const y0 = Math.round(y - h / 2);
-    const roofY = y0 - height3D;
-    const depthX = Math.max(3, Math.round(5 * scale)) * (sideDir === -1 ? 1 : -1);
+    ctx.save();
+    ctx.translate(sx, sy);
+    ctx.rotate(angle);
 
-    // Ground shadow
-    this.fillRect(x0 + 3, y0 + 2, w + 3, h + 3, packColor(6, 10, 16));
-    // Front extruded wall
-    this.fillRect(x0, roofY + h, w, height3D, pal.buildingWall);
-    // Side 3D perspective wall
-    const sideWallCol = packColor(14, 24, 40);
-    if (sideDir === -1) {
-      this.fillRect(x0 + w, roofY + 2, Math.abs(depthX), h + height3D - 2, sideWallCol);
-    } else {
-      this.fillRect(x0 - Math.abs(depthX), roofY + 2, Math.abs(depthX), h + height3D - 2, sideWallCol);
-    }
-    // Roof top
-    this.fillRect(x0, roofY, w, h, pal.buildingRoof);
-    this.fillRect(x0 + 1, roofY + 1, Math.max(2, w - 2), 1, packColor(186, 230, 253));
+    // Wet asphalt red taillight reflection trail behind car
+    const trailGrad = ctx.createLinearGradient(0, h * 0.4, 0, h * (isPlayer ? 2.4 : 1.7));
+    trailGrad.addColorStop(0, braking ? 'rgba(255, 45, 70, 0.52)' : 'rgba(239, 68, 68, 0.32)');
+    trailGrad.addColorStop(1, 'rgba(239, 68, 68, 0)');
+    ctx.fillStyle = trailGrad;
+    ctx.fillRect(-w * 0.42, h * 0.35, w * 0.24, h * (isPlayer ? 2.0 : 1.3));
+    ctx.fillRect(w * 0.18, h * 0.35, w * 0.24, h * (isPlayer ? 2.0 : 1.3));
 
-    // Lit front facade windows
-    const step = Math.max(3, Math.round(4 * scale));
-    const winSz = Math.max(1, Math.round(2 * scale));
-    for (let wy = roofY + h + 2; wy < y0 + h - 2; wy += step) {
-      for (let wx = x0 + 2; wx < x0 + w - 2; wx += step) {
-        const lit = ((wx * 17 + wy * 11 + seed) & 3) !== 0;
-        this.fillRect(wx, wy, winSz, winSz, lit ? pal.buildingWindowLit : pal.buildingWindowDim);
-      }
-    }
-  }
+    // Headlight beam cone ahead
+    const headGrad = ctx.createLinearGradient(0, -h * 0.45, 0, -h * (isPlayer ? 3.2 : 2.1));
+    headGrad.addColorStop(0, 'rgba(255, 250, 215, 0.36)');
+    headGrad.addColorStop(1, 'rgba(255, 250, 215, 0)');
+    ctx.fillStyle = headGrad;
+    ctx.beginPath();
+    ctx.moveTo(-w * 0.38, -h * 0.45);
+    ctx.lineTo(-w * 1.15, -h * (isPlayer ? 3.2 : 2.1));
+    ctx.lineTo(w * 1.15, -h * (isPlayer ? 3.2 : 2.1));
+    ctx.lineTo(w * 0.38, -h * 0.45);
+    ctx.closePath();
+    ctx.fill();
 
-  private drawTree3D(x: number, y: number, scale: number, seed: number, pal: CityPalette): void {
-    if (y < HORIZON_Y - 12 || y > this.bufH + 18) return;
-    const r = Math.max(2, Math.round((6 + (seed % 2)) * scale));
-    const trunkH = Math.max(2, Math.round(6 * scale));
-    const trunkW = Math.max(1, Math.round(3 * scale));
-    this.fillRect(x - (trunkW >> 1) + 1, y - trunkH + 2, trunkW + 1, trunkH, packColor(7, 12, 18));
-    this.fillRect(x - (trunkW >> 1), y - trunkH, trunkW, trunkH, pal.treeTrunk);
-    this.drawCircle(x, y - trunkH - Math.round(2 * scale), r, pal.treeCanopy);
-    if (r >= 3) {
-      this.drawCircle(x - Math.max(1, r >> 2), y - trunkH - Math.round(3 * scale), Math.max(1, r >> 1), pal.treeAccent);
-    }
-  }
+    // 3D contact shadow
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.65)';
+    ctx.beginPath();
+    ctx.roundRect(-w * 0.58, -h * 0.46, w * 1.16, h * 1.0, 4 * scale);
+    ctx.fill();
 
-  private drawLampPost3D(x: number, y: number, scale: number, sideDir: -1 | 1): void {
-    if (y < HORIZON_Y || y > this.bufH + 12 || scale < 0.16) return;
-    const poleH = Math.max(4, Math.round(18 * scale));
-    const armW = Math.max(2, Math.round(6 * scale));
-    const poleCol = packColor(100, 116, 139);
-    const bulbCol = packColor(254, 240, 138);
-    this.fillRect(x, y - poleH, Math.max(1, Math.round(1.5 * scale)), poleH, poleCol);
-    const armX = sideDir === -1 ? x : x - armW;
-    this.fillRect(armX, y - poleH, armW, 1, poleCol);
-    const bulbX = sideDir === -1 ? x + armW : x - armW;
-    this.fillRect(bulbX - 1, y - poleH + 1, 2, 2, bulbCol);
-  }
+    // Wheels peeking slightly from arches
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(-w * 0.56, -h * 0.34, w * 0.12, h * 0.2);
+    ctx.fillRect(w * 0.44, -h * 0.34, w * 0.12, h * 0.2);
+    ctx.fillRect(-w * 0.56, h * 0.14, w * 0.12, h * 0.2);
+    ctx.fillRect(w * 0.44, h * 0.14, w * 0.12, h * 0.2);
 
-  private drawOverheadArch3D(
-    cx: number,
-    sy: number,
-    halfSpan: number,
-    scale: number,
-    bannerCol: number,
-    label: string,
-    labelCol: number
-  ): void {
-    if (sy < HORIZON_Y + 4 || sy > this.bufH + 20 || scale < 0.14) return;
-    const archH = Math.max(8, Math.round(22 * scale));
-    const pillarW = Math.max(2, Math.round(4 * scale));
-    const barH = Math.max(3, Math.round(8 * scale));
-    const metal = packColor(51, 65, 85);
+    // Main sculpted metallic chassis
+    const bodyGrad = ctx.createLinearGradient(-w * 0.5, 0, w * 0.5, 0);
+    bodyGrad.addColorStop(0, shade.dark);
+    bodyGrad.addColorStop(0.25, shade.main);
+    bodyGrad.addColorStop(0.5, shade.light);
+    bodyGrad.addColorStop(0.75, shade.main);
+    bodyGrad.addColorStop(1, shade.dark);
+    ctx.fillStyle = bodyGrad;
+    ctx.beginPath();
+    ctx.roundRect(-w * 0.5, -h * 0.5, w, h, 4.5 * scale);
+    ctx.fill();
 
-    this.fillRect(cx - halfSpan - pillarW, sy - archH, pillarW, archH, metal);
-    this.fillRect(cx + halfSpan, sy - archH, pillarW, archH, metal);
-    this.fillRect(cx - halfSpan - pillarW, sy - archH, halfSpan * 2 + pillarW * 2, barH, bannerCol);
+    // Hood contour lines
+    ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+    ctx.lineWidth = Math.max(0.6, 0.9 * scale);
+    ctx.beginPath();
+    ctx.moveTo(-w * 0.26, -h * 0.44);
+    ctx.lineTo(-w * 0.2, -h * 0.14);
+    ctx.moveTo(w * 0.26, -h * 0.44);
+    ctx.lineTo(w * 0.2, -h * 0.14);
+    ctx.stroke();
 
-    if (scale > 0.35) {
-      const textW = label.length * 4;
-      this.drawMiniText(label, cx - (textW >> 1), sy - archH + Math.max(1, (barH - 5) >> 1), labelCol, 1);
-    }
+    // Dark tinted cabin / windshield
+    ctx.fillStyle = '#09111f';
+    ctx.beginPath();
+    ctx.roundRect(-w * 0.36, -h * 0.2, w * 0.72, h * 0.46, 3 * scale);
+    ctx.fill();
+
+    // Roof panel with specular highlight
+    ctx.fillStyle = shade.main;
+    ctx.beginPath();
+    ctx.roundRect(-w * 0.3, -h * 0.04, w * 0.6, h * 0.22, 2 * scale);
+    ctx.fill();
+
+    // Windshield glass sheen
+    ctx.fillStyle = 'rgba(186, 230, 253, 0.35)';
+    ctx.beginPath();
+    ctx.moveTo(-w * 0.3, -h * 0.18);
+    ctx.lineTo(w * 0.3, -h * 0.18);
+    ctx.lineTo(w * 0.24, -h * 0.06);
+    ctx.lineTo(-w * 0.24, -h * 0.06);
+    ctx.closePath();
+    ctx.fill();
+
+    // Rear spoiler wing for player / sports racers
+    ctx.fillStyle = shade.dark;
+    ctx.fillRect(-w * 0.46, h * 0.38, w * 0.92, Math.max(1.5, 2.5 * scale));
+
+    // LED headlights
+    ctx.fillStyle = '#fefce8';
+    ctx.fillRect(-w * 0.4, -h * 0.5, w * 0.22, Math.max(1.5, 2.2 * scale));
+    ctx.fillRect(w * 0.18, -h * 0.5, w * 0.22, Math.max(1.5, 2.2 * scale));
+
+    // Taillights / brake lights
+    ctx.fillStyle = braking ? '#ff2d55' : '#dc2626';
+    ctx.fillRect(-w * 0.42, h * 0.46, w * 0.26, Math.max(1.5, 2.5 * scale));
+    ctx.fillRect(w * 0.16, h * 0.46, w * 0.26, Math.max(1.5, 2.5 * scale));
+
+    ctx.restore();
   }
 
   public renderSimulation(targetCanvas: HTMLCanvasElement, sim: GameSimulation): void {
-    this.syncBufferSize(targetCanvas.width, targetCanvas.height);
-    const pal = SUMMER_PALETTE;
-    const W = this.bufW;
-    const H = this.bufH;
-    const halfW = W >> 1;
+    const ctx = targetCanvas.getContext('2d');
+    if (!ctx) return;
+    const { W, H, horizonY } = this.syncViewport(targetCanvas);
     const camY = sim.cameraY;
     const rCount = sim.routeCount;
     const roadLen = sim.roadLength;
+    const worldScaleX = W / 460;
+    const halfW = W * 0.5;
     const pulse = Math.sin(sim.elapsedGlobal * 7) * 0.5 + 0.5;
-    const mTheme = MISSION_THEMES[sim.missionId];
-    const [fr, fg, fb] = mTheme.horizonFogRGB;
-    const horizonColor = packColor(fr, fg, fb);
 
-    // ── Pass 0: 3D Sky & Downtown Skyline ──
-    const playerX = sim.getPlayer().x;
-    this.drawSkyAndSkyline(playerX, sim.missionId);
+    // ── Pass 0: Cached HD Sky & City Skyline + Animated Waterfront ──
+    this.ensureSkyCache(W, horizonY, sim.missionId);
+    ctx.drawImage(this.skyCacheCanvas, 0, 0);
 
-    // ── Pass 1: Pseudo-3D Perspective Terrain & Multi-Split Highway ──
-    for (let sy = HORIZON_Y; sy < H; sy++) {
-      const dy = sy - HORIZON_Y;
-      const scale = (dy + PERSPECTIVE_PAD) / REF_SPAN;
-      const z = Z_REF / scale - Z_OFFSET;
-      const wy = camY + z;
-      const wyInt = Math.floor(wy);
-      const t = clamp(wy / roadLen, 0, 1);
-      const fog = clamp(1 - scale * 1.15, 0, 0.52);
-      const rowOff = sy * W;
+    // Base twilight embankment ground
+    const groundGrad = ctx.createLinearGradient(0, horizonY, 0, H);
+    groundGrad.addColorStop(0, '#091826');
+    groundGrad.addColorStop(0.35, '#0c2320');
+    groundGrad.addColorStop(1, '#071a16');
+    ctx.fillStyle = groundGrad;
+    ctx.fillRect(0, horizonY, W, H - horizonY);
 
-      // Alternating OutRun-style 3D grass speed bands
-      const band = Math.floor(wy / 34) & 1;
-      const grassBase = blendColor(band === 0 ? pal.grassBase : pal.grassShade, horizonColor, fog);
-      const grassStripe = blendColor(pal.grassHighlight, horizonColor, fog);
+    this.drawWaterfrontReflection(ctx, W, H, horizonY, sim.elapsedGlobal);
 
-      // Cross street check
+    // ── Pass 1: Smooth Perspective 3D Highway Strips ──
+    const strips = 68;
+    const stripH = (H - horizonY) / strips;
+
+    for (let s = 0; s < strips; s++) {
+      const sy0 = horizonY + s * stripH;
+      const sy1 = sy0 + stripH + 0.8;
+      const p0 = this.worldYFromScreenY(sy0, camY, H, horizonY);
+      const p1 = this.worldYFromScreenY(sy1, camY, H, horizonY);
+
+      const wyMid = (p0.wy + p1.wy) * 0.5;
+      const t0 = clamp(p0.wy / roadLen, 0, 1);
+      const t1 = clamp(p1.wy / roadLen, 0, 1);
+      const tMid = (t0 + t1) * 0.5;
+      const { envelope } = getSplitEnvelope(tMid);
+      const inSplit = envelope > 0.15;
+      const band = Math.floor(wyMid / 28) & 1;
+
+      // Cross avenue strips
       let onCross = false;
-      let crossEdge = false;
-      let crossCenter = false;
-      if (wy >= 20 && wy <= roadLen - 20) {
+      if (wyMid >= 20 && wyMid <= roadLen - 20) {
         for (const ct of CROSS_STREETS_T) {
-          const d = Math.abs(wy - ct * roadLen);
-          if (d <= 9) {
+          if (Math.abs(wyMid - ct * roadLen) <= 10) {
             onCross = true;
-            if (d >= 7.2) crossEdge = true;
-            if (d <= 0.8) crossCenter = true;
             break;
           }
         }
       }
-
-      for (let sx = 0; sx < W; sx++) {
-        if (onCross) {
-          if (crossEdge) {
-            this.buf32[rowOff + sx] = blendColor(pal.curb, horizonColor, fog);
-          } else {
-            const wxApprox = Math.round((sx - halfW) / Math.max(0.15, scale));
-            let col = pal.asphalt;
-            if (crossCenter && Math.floor(Math.abs(wxApprox) / 10) % 2 === 0) {
-              col = pal.laneLine;
-            }
-            this.buf32[rowOff + sx] = blendColor(col, horizonColor, fog);
-          }
-        } else {
-          const isoLine = band === 0 && (sx + sy) % 42 === 0;
-          this.buf32[rowOff + sx] = isoLine ? grassStripe : grassBase;
-        }
+      if (onCross) {
+        ctx.fillStyle = 'rgba(26, 36, 54, 0.85)';
+        ctx.fillRect(0, sy0, W, sy1 - sy0);
       }
 
-      // Draw each active highway branch on this perspective scanline
-      const roadHalfW = Math.max(3, Math.round(getRoadHalfWidth(t, rCount) * scale));
-      const { envelope } = getSplitEnvelope(t);
-      const inSplit = envelope > 0.15;
-      const guardrailStripe = Math.floor(wy / 14) & 1;
-
       for (let rIdx = 0; rIdx < rCount; rIdx++) {
-        const isEliminated = sim.visual.eliminatedPlayerRoutes.includes(rIdx) && t > 0.36;
+        const isEliminated = sim.visual.eliminatedPlayerRoutes.includes(rIdx) && tMid > 0.36;
         const elimAnim = sim.visual.routeEliminationAnim[rIdx] ?? 0;
-        const cx = halfW + Math.round(getRouteCenterX(rIdx, rCount, wy, roadLen) * scale);
+        if (isEliminated && elimAnim >= 1) continue;
 
-        if (isEliminated && elimAnim >= 1) {
-          if (Math.floor(wy / 7) % 2 === 0) {
-            this.setPx(cx - Math.max(1, Math.round(4 * scale)), sy, packColor(220, 60, 70));
-            this.setPx(cx + Math.max(1, Math.round(4 * scale)), sy, packColor(220, 60, 70));
-          }
-          continue;
-        }
-        if (isEliminated && (Math.floor(wy + elimAnim * 35) % 4 === 0)) continue;
+        const cx0 = halfW + getRouteCenterX(rIdx, rCount, p0.wy, roadLen) * p0.scale * worldScaleX;
+        const cx1 = halfW + getRouteCenterX(rIdx, rCount, p1.wy, roadLen) * p1.scale * worldScaleX;
+        const hw0 = getRoadHalfWidth(t0, rCount) * p0.scale * worldScaleX;
+        const hw1 = getRoadHalfWidth(t1, rCount) * p1.scale * worldScaleX;
 
         const cong = sim.visual.congestionByRoute[rIdx] ?? 0.25;
-        const isPlayer = sim.visual.selectedPlayerRoute === rIdx;
-        const isAi = sim.visual.selectedAiRoute === rIdx;
         const isRed = sim.visual.redRouteIdx === rIdx;
         const isGreen = sim.visual.greenRouteIdx === rIdx;
         const isNash = sim.visual.nashRouteIndices.includes(rIdx);
+        const isPlayer = sim.visual.selectedPlayerRoute === rIdx;
 
-        const railPad = Math.max(1, Math.round(3 * scale));
-        const swL = Math.max(0, cx - roadHalfW - railPad);
-        const swR = Math.min(W - 1, cx + roadHalfW + railPad);
-        const curbCol = blendColor(
-          guardrailStripe === 0 ? pal.curb : packColor(226, 232, 240),
-          horizonColor,
-          fog
-        );
-        const sideCol = blendColor(pal.sidewalk, horizonColor, fog);
+        // Metallic guardrail outer skirt
+        const railPad0 = hw0 + 6 * p0.scale * worldScaleX;
+        const railPad1 = hw1 + 6 * p1.scale * worldScaleX;
+        ctx.fillStyle = band === 0 ? '#334155' : '#475569';
+        ctx.beginPath();
+        ctx.moveTo(cx0 - railPad0, sy0);
+        ctx.lineTo(cx0 + railPad0, sy0);
+        ctx.lineTo(cx1 + railPad1, sy1);
+        ctx.lineTo(cx1 - railPad1, sy1);
+        ctx.closePath();
+        ctx.fill();
 
-        for (let sx = swL; sx <= swR; sx++) {
-          const absDx = Math.abs(sx - cx);
-          if (absDx <= roadHalfW) {
-            let col = band === 0 ? pal.asphalt : pal.asphaltGrain;
+        // Asphalt surface
+        let roadCol = band === 0 ? '#182234' : '#1d293e';
+        if (inSplit && cong > 0.56) {
+          roadCol = '#2b1b2d';
+        }
+        ctx.fillStyle = isEliminated ? 'rgba(127, 29, 29, 0.5)' : roadCol;
+        ctx.beginPath();
+        ctx.moveTo(cx0 - hw0, sy0);
+        ctx.lineTo(cx0 + hw0, sy0);
+        ctx.lineTo(cx1 + hw1, sy1);
+        ctx.lineTo(cx1 - hw1, sy1);
+        ctx.closePath();
+        ctx.fill();
 
-            if (inSplit && cong > 0.55) {
-              const [ar, ag, ab] = unpackRGBA(col);
-              const heat = Math.round((cong - 0.5) * 65);
-              col = packColor(Math.min(255, ar + heat), ag, ab);
-            }
+        // Subtle wet-asphalt glossy center sheen
+        ctx.fillStyle = 'rgba(148, 163, 184, 0.05)';
+        ctx.beginPath();
+        ctx.moveTo(cx0 - hw0 * 0.45, sy0);
+        ctx.lineTo(cx0 + hw0 * 0.45, sy0);
+        ctx.lineTo(cx1 + hw1 * 0.45, sy1);
+        ctx.lineTo(cx1 - hw1 * 0.45, sy1);
+        ctx.closePath();
+        ctx.fill();
 
-            const borderW = Math.max(1, Math.round(1.4 * scale));
-            if (absDx >= roadHalfW - borderW) {
-              if (inSplit && isRed) col = packColor(244, 63, 94);
-              else if (inSplit && isGreen) col = packColor(74, 222, 128);
-              else if (inSplit && isNash && pulse > 0.25) col = packColor(250, 204, 21);
-              else if (inSplit && isPlayer) col = packColor(34, 211, 238);
-              else if (inSplit && isAi) col = packColor(245, 158, 11);
-              else col = pal.laneLine;
-            } else if (absDx <= Math.max(0.6, 0.7 * scale) && Math.floor(wyInt / 16) % 2 === 0) {
-              col = inSplit && isRed ? packColor(244, 63, 94) : pal.centerLine;
-            }
-            this.buf32[rowOff + sx] = blendColor(col, horizonColor, fog);
-          } else {
-            this.buf32[rowOff + sx] = absDx <= roadHalfW + 1 ? curbCol : sideCol;
-          }
+        // Glowing shoulder edges (amber by default, semantic colors in splits!)
+        let edgeCol = '#f59e0b';
+        if (inSplit && isRed) edgeCol = '#fb7185';
+        else if (inSplit && isGreen) edgeCol = '#4ade80';
+        else if (inSplit && isNash && pulse > 0.25) edgeCol = '#facc15';
+        else if (inSplit && isPlayer) edgeCol = '#22d3ee';
+
+        ctx.strokeStyle = edgeCol;
+        ctx.lineWidth = Math.max(1, 2.2 * p1.scale);
+        ctx.beginPath();
+        ctx.moveTo(cx0 - hw0 + 2 * p0.scale, sy0);
+        ctx.lineTo(cx1 - hw1 + 2 * p1.scale, sy1);
+        ctx.moveTo(cx0 + hw0 - 2 * p0.scale, sy0);
+        ctx.lineTo(cx1 + hw1 - 2 * p1.scale, sy1);
+        ctx.stroke();
+
+        // Dashed white lane markings
+        if (Math.floor(wyMid / 16) % 2 === 0) {
+          ctx.strokeStyle = 'rgba(241, 245, 249, 0.72)';
+          ctx.lineWidth = Math.max(0.8, 1.8 * p1.scale);
+          ctx.beginPath();
+          ctx.moveTo(cx0, sy0);
+          ctx.lineTo(cx1, sy1);
+          ctx.stroke();
         }
       }
     }
 
-    // ── Pass 2: Perspective Start/Finish Checkers & Split Badges ──
-    const drawCheckerLine = (worldY: number, colorA: number) => {
-      const proj = this.projectWorldY(worldY, camY);
-      if (!proj || proj.sy < HORIZON_Y || proj.sy > H + 15) return;
-      const cx = halfW + Math.round(getRouteCenterX(0, rCount, worldY, roadLen) * proj.scale);
-      const span = Math.round(42 * proj.scale);
-      const sq = Math.max(2, Math.round(4 * proj.scale));
+    // ── Pass 2: Checkered Start & Finish Lines ──
+    const drawFinishBar = (worldY: number, isFinish: boolean) => {
+      const proj = this.projectWorldY(worldY, camY, H, horizonY);
+      if (!proj || proj.sy < horizonY || proj.sy > H + 10) return;
+      const cx = halfW + getRouteCenterX(0, rCount, worldY, roadLen) * proj.scale * worldScaleX;
+      const span = 44 * proj.scale * worldScaleX;
+      const sq = Math.max(3, 6 * proj.scale);
       for (let bx = cx - span; bx <= cx + span; bx += sq) {
         const odd = Math.floor((bx - cx) / sq) & 1;
-        this.fillRect(bx, proj.sy - 1, sq, Math.max(2, Math.round(3 * proj.scale)), odd ? colorA : packColor(20, 24, 34));
+        ctx.fillStyle = odd ? (isFinish ? '#4ade80' : '#f8fafc') : '#0f172a';
+        ctx.fillRect(bx, proj.sy - 2, sq, Math.max(3, 5 * proj.scale));
       }
     };
+    drawFinishBar(14, false);
+    drawFinishBar(roadLen, true);
 
-    drawCheckerLine(14, packColor(240, 245, 255));
-    drawCheckerLine(roadLen, packColor(74, 222, 128));
+    // ── Pass 3: Roadside Trees, Streetlamps, Overhead Signs (Back-to-Front) ──
+    const minRowY = Math.max(40, Math.floor(camY / 105) * 105);
+    const maxRowY = Math.min(roadLen - 20, camY + 860);
+    const rows: number[] = [];
+    for (let wy = minRowY; wy <= maxRowY; wy += 105) rows.push(wy);
+    rows.sort((a, b) => b - a);
 
-    // Painted fork tags (A/B or R1/R2/R3)
-    for (const sw of SPLIT_WINDOWS) {
-      const signY = (sw.peakStartT + 0.025) * roadLen;
-      const proj = this.projectWorldY(signY, camY);
-      if (!proj || proj.sy < HORIZON_Y + 4 || proj.sy > H + 10 || proj.scale < 0.25) continue;
-      for (let rIdx = 0; rIdx < rCount; rIdx++) {
-        if (sim.visual.eliminatedPlayerRoutes.includes(rIdx) && sw.id > 0) continue;
-        const cx = halfW + Math.round(getRouteCenterX(rIdx, rCount, signY, roadLen) * proj.scale);
-        const tag = rCount === 2 ? (rIdx === 0 ? 'A' : 'B') : `R${rIdx + 1}`;
-        const isRed = sim.visual.redRouteIdx === rIdx;
-        const isGreen = sim.visual.greenRouteIdx === rIdx;
-        const badgeCol = isRed
-          ? packColor(244, 63, 94)
-          : isGreen
-            ? packColor(74, 222, 128)
-            : packColor(248, 250, 252);
-        this.fillRect(cx - 7, proj.sy - 4, 13, 8, packColor(10, 16, 28));
-        this.drawMiniText(tag, cx - (tag.length === 1 ? 1 : 3), proj.sy - 2, badgeCol, 1);
-      }
-    }
-
-    // ── Pass 3: 3D Roadside Buildings, Trees, Lamp Posts & Traffic Lights (Back-to-Front) ──
-    const minRowY = Math.max(40, Math.floor(camY / 110) * 110);
-    const maxRowY = Math.min(roadLen - 20, camY + 850);
-    const outerSpread = rCount === 3 ? 176 : 154;
-
-    const worldRows: number[] = [];
-    for (let wy = minRowY; wy <= maxRowY; wy += 110) {
-      worldRows.push(wy);
-    }
-    worldRows.sort((a, b) => b - a);
-
-    for (const wy of worldRows) {
-      const proj = this.projectWorldY(wy, camY);
-      if (!proj) continue;
+    for (const wy of rows) {
+      const proj = this.projectWorldY(wy, camY, H, horizonY);
+      if (!proj || proj.sy < horizonY) continue;
       const { sy, scale } = proj;
-      const seed = Math.abs(Math.floor(wy / 110) * 59);
       const t = clamp(wy / roadLen, 0, 1);
       const { envelope } = getSplitEnvelope(t);
+      const seed = Math.abs(Math.floor(wy / 105) * 59);
 
-      const leftX = halfW - Math.round((outerSpread + (seed % 14)) * scale);
-      const rightX = halfW + Math.round((outerSpread + (seed % 14)) * scale);
+      const leftRoad = halfW + (getRouteCenterX(0, rCount, wy, roadLen) - getRoadHalfWidth(t, rCount)) * scale * worldScaleX;
+      const rightRoad = halfW + (getRouteCenterX(rCount - 1, rCount, wy, roadLen) + getRoadHalfWidth(t, rCount)) * scale * worldScaleX;
 
-      // Highway lamp posts lining the main corridor
-      const edgeL = halfW + Math.round((getRouteCenterX(0, rCount, wy, roadLen) - getRoadHalfWidth(t, rCount) - 5) * scale);
-      const edgeR = halfW + Math.round((getRouteCenterX(rCount - 1, rCount, wy, roadLen) + getRoadHalfWidth(t, rCount) + 5) * scale);
-      this.drawLampPost3D(edgeL, sy, scale, -1);
-      this.drawLampPost3D(edgeR, sy, scale, 1);
+      this.drawLampPost3D(ctx, leftRoad - 10 * scale, sy, scale, -1, leftRoad + 14 * scale);
+      this.drawLampPost3D(ctx, rightRoad + 10 * scale, sy, scale, 1, rightRoad - 14 * scale);
 
-      if ((seed & 1) === 0) {
-        this.drawBuilding3D(leftX, sy, 28, 22, scale, seed, pal, -1);
-        this.drawTree3D(rightX, sy + Math.round(8 * scale), scale, seed + 2, pal);
-      } else {
-        this.drawTree3D(leftX + Math.round(4 * scale), sy + Math.round(4 * scale), scale, seed + 1, pal);
-        this.drawBuilding3D(rightX, sy, 30, 24, scale, seed + 5, pal, 1);
+      this.drawTree3D(ctx, leftRoad - (26 + (seed % 14)) * scale * worldScaleX, sy + 4 * scale, scale, seed);
+      if (rightRoad + 30 * scale < W * 0.84) {
+        this.drawTree3D(ctx, rightRoad + (26 + (seed % 14)) * scale * worldScaleX, sy + 4 * scale, scale, seed + 3);
       }
 
       if (envelope > 0.72) {
-        const medX = halfW + Math.round((getRouteCenterX(0, rCount, wy, roadLen) + 90) * scale);
+        const medX = halfW + (getRouteCenterX(0, rCount, wy, roadLen) + 90) * scale * worldScaleX;
         if (rCount === 2) {
-          if ((seed & 2) === 0) this.drawTree3D(medX, sy, scale, seed + 9, pal);
-          else this.drawBuilding3D(medX, sy, 22, 16, scale, seed + 11, pal, -1);
+          this.drawTree3D(ctx, medX, sy, scale * 0.85, seed + 7);
         } else {
-          this.drawTree3D(halfW - Math.round(60 * scale), sy, scale, seed + 7, pal);
-          this.drawTree3D(halfW + Math.round(60 * scale), sy, scale, seed + 13, pal);
+          this.drawTree3D(ctx, halfW - 60 * scale * worldScaleX, sy, scale * 0.8, seed + 5);
+          this.drawTree3D(ctx, halfW + 60 * scale * worldScaleX, sy, scale * 0.8, seed + 9);
         }
       }
     }
 
-    // 3D Start & Finish Arches
-    const startProj = this.projectWorldY(14, camY);
-    if (startProj) {
-      const cx = halfW + Math.round(getRouteCenterX(0, rCount, 14, roadLen) * startProj.scale);
-      this.drawOverheadArch3D(
-        cx,
-        startProj.sy,
-        Math.round(46 * startProj.scale),
-        startProj.scale,
-        packColor(14, 116, 144),
-        'DEPART',
-        packColor(236, 254, 255)
-      );
-    }
-    const finProj = this.projectWorldY(roadLen, camY);
-    if (finProj) {
-      const cx = halfW + Math.round(getRouteCenterX(0, rCount, roadLen, roadLen) * finProj.scale);
-      this.drawOverheadArch3D(
-        cx,
-        finProj.sy,
-        Math.round(50 * finProj.scale),
-        finProj.scale,
-        packColor(22, 163, 74),
-        'ARRIVEE',
-        packColor(240, 253, 244)
-      );
+    // Overhead Highway Gantry Signs before each split & at finish
+    for (const sw of SPLIT_WINDOWS) {
+      const signY = (sw.startT - 0.01) * roadLen;
+      const proj = this.projectWorldY(signY, camY, H, horizonY);
+      if (!proj || proj.sy < horizonY + 8 || proj.sy > H + 30) continue;
+      const cx = halfW + getRouteCenterX(0, rCount, signY, roadLen) * proj.scale * worldScaleX;
+      const spanHalf = 48 * proj.scale * worldScaleX;
+      const labels =
+        rCount === 2
+          ? ['↖ Route A', 'Route B ↗']
+          : ['↖ R1 Nord', '↑ R2 Midtown', 'R3 Tunnel ↗'];
+      this.drawOverheadSign(ctx, cx, proj.sy, spanHalf, proj.scale, labels);
     }
 
-    // Traffic signals at cross intersections
-    for (const ct of CROSS_STREETS_T) {
-      const wy = ct * roadLen;
-      const proj = this.projectWorldY(wy, camY);
-      if (!proj || proj.sy < HORIZON_Y + 4 || proj.sy > H + 10 || proj.scale < 0.2) continue;
-      for (let rIdx = 0; rIdx < rCount; rIdx++) {
-        if (sim.visual.eliminatedPlayerRoutes.includes(rIdx) && ct > 0.36) continue;
-        const cx = halfW + Math.round(getRouteCenterX(rIdx, rCount, wy, roadLen) * proj.scale);
-        const rHalf = Math.round(getRoadHalfWidth(ct, rCount) * proj.scale);
-        const cong = sim.visual.congestionByRoute[rIdx] ?? 0.25;
-        const sigCol =
-          cong > 0.65
-            ? packColor(244, 63, 94)
-            : cong > 0.42
-              ? packColor(250, 204, 21)
-              : packColor(74, 222, 128);
-        this.fillRect(cx + rHalf + 2, proj.sy - Math.round(10 * proj.scale), 3, Math.max(3, Math.round(6 * proj.scale)), packColor(15, 20, 30));
-        this.setPx(cx + rHalf + 3, proj.sy - Math.round(8 * proj.scale), sigCol);
-      }
+    const finProj = this.projectWorldY(roadLen, camY, H, horizonY);
+    if (finProj && finProj.sy > horizonY + 10) {
+      const cx = halfW + getRouteCenterX(0, rCount, roadLen, roadLen) * finProj.scale * worldScaleX;
+      this.drawOverheadSign(ctx, cx, finProj.sy, 54 * finProj.scale * worldScaleX, finProj.scale, ['🏁 CENTRE-VILLE — ARRIVÉE']);
     }
 
-    // ── Pass 4: Tire Skid Marks in Perspective ──
+    // ── Pass 4: Tire Skid Marks ──
     for (const sk of sim.skidMarks) {
-      const proj = this.projectWorldY(sk.y, camY);
-      if (!proj || proj.sy < HORIZON_Y || proj.sy >= H) continue;
-      const sx = halfW + Math.round(sk.x * proj.scale);
-      if (sx >= 0 && sx < W) {
-        const shade = sk.life > 0.5 ? packColor(20, 22, 28) : packColor(38, 42, 52);
-        this.fillRect(sx, proj.sy, Math.max(1, Math.round(2 * proj.scale)), Math.max(1, Math.round(2 * proj.scale)), shade);
-      }
+      const proj = this.projectWorldY(sk.y, camY, H, horizonY);
+      if (!proj || proj.sy < horizonY || proj.sy >= H) continue;
+      const sx = halfW + sk.x * proj.scale * worldScaleX;
+      ctx.fillStyle = `rgba(15, 23, 42, ${sk.life * 0.65})`;
+      ctx.fillRect(sx, proj.sy, Math.max(1.5, 3 * proj.scale), Math.max(2, 4 * proj.scale));
     }
 
-    // ── Pass 5: Vehicles Sorted Back-to-Front (Descending World Y) in 3D Perspective ──
+    // ── Pass 5: 3D Sports Cars (Sorted Back-to-Front) ──
     const sorted = [...sim.vehicles].sort((a, b) => b.y - a.y);
     for (const v of sorted) {
-      const proj = this.projectWorldY(v.y, camY);
-      if (!proj || proj.sy < HORIZON_Y - 6 || proj.sy > H + 28) continue;
-      const sx = halfW + Math.round(v.x * proj.scale);
-
-      if (v.role === 'player') {
-        this.drawHeadlightCone(sx, proj.sy, v.angle, proj.scale, pal);
-      }
-      this.drawScaledRotatedCar(sx, proj.sy, v.colorKey, v.braking, v.angle, proj.scale);
-
-      if (v.role === 'player') {
-        const markerY = proj.sy + Math.round(12 * proj.scale);
-        this.setPx(sx, markerY, packColor(34, 211, 238));
-        this.setPx(sx - 1, markerY + 1, packColor(34, 211, 238));
-        this.setPx(sx + 1, markerY + 1, packColor(34, 211, 238));
-      }
-    }
-
-    // ── Pass 6: Collision Sparks, Dust & Summer Breeze Particles ──
-    for (const sp of sim.sparks) {
-      const proj = this.projectWorldY(sp.y, camY);
-      if (!proj || proj.sy < HORIZON_Y || proj.sy >= H) continue;
-      const sx = halfW + Math.round(sp.x * proj.scale);
-      if (sx < 0 || sx >= W) continue;
-      const col =
-        sp.colorType === 'dust'
-          ? packColor(212, 188, 132)
-          : sp.life > 0.4
-            ? packColor(254, 240, 138)
-            : packColor(244, 63, 94);
-      this.fillRect(sx, proj.sy, 2, 2, col);
-    }
-
-    for (const wp of sim.summerParticles) {
-      if (wp.y < HORIZON_Y) continue;
-      this.fillRect(
-        Math.round(wp.x),
-        Math.round(wp.y),
-        wp.size,
-        wp.size,
-        wp.variant === 0 ? pal.particlePrimary : pal.particleSecondary
+      const proj = this.projectWorldY(v.y, camY, H, horizonY);
+      if (!proj || proj.sy < horizonY - 4 || proj.sy > H + 40) continue;
+      const sx = halfW + v.x * proj.scale * worldScaleX;
+      this.drawSportsCar3D(
+        ctx,
+        sx,
+        proj.sy,
+        v.colorKey,
+        v.braking,
+        v.angle,
+        proj.scale * Math.min(1.35, Math.max(0.9, worldScaleX * 0.65)),
+        v.role === 'player'
       );
     }
 
-    this.offCtx.putImageData(this.imageData, 0, 0);
-    const outCtx = targetCanvas.getContext('2d');
-    if (outCtx) {
-      outCtx.imageSmoothingEnabled = false;
-      outCtx.drawImage(this.offscreen, 0, 0, targetCanvas.width, targetCanvas.height);
+    // ── Pass 6: Collision Sparks & Dust ──
+    for (const sp of sim.sparks) {
+      const proj = this.projectWorldY(sp.y, camY, H, horizonY);
+      if (!proj || proj.sy < horizonY || proj.sy >= H) continue;
+      const sx = halfW + sp.x * proj.scale * worldScaleX;
+      ctx.fillStyle =
+        sp.colorType === 'dust'
+          ? `rgba(212, 188, 132, ${sp.life})`
+          : sp.life > 0.4
+            ? `rgba(254, 240, 138, ${sp.life})`
+            : `rgba(244, 63, 94, ${sp.life})`;
+      ctx.beginPath();
+      ctx.arc(sx, proj.sy, Math.max(1.5, 2.5 * proj.scale), 0, Math.PI * 2);
+      ctx.fill();
     }
   }
 
   /**
-   * 3D Perspective Title & Mission Select Summer Highway Showcase.
+   * HD 3D Perspective Title & Mission Hub Backdrop.
    */
   public renderTitleBackdrop(targetCanvas: HTMLCanvasElement, timeSec: number): void {
-    this.syncBufferSize(targetCanvas.width, targetCanvas.height);
-    const pal = SUMMER_PALETTE;
-    const W = this.bufW;
-    const H = this.bufH;
-    const halfW = W >> 1;
-    const scrollY = timeSec * 125;
-    const horizonColor = packColor(28, 66, 98);
+    const ctx = targetCanvas.getContext('2d');
+    if (!ctx) return;
+    const { W, H, horizonY } = this.syncViewport(targetCanvas);
+    const scrollY = timeSec * 130;
+    const worldScaleX = W / 460;
+    const halfW = W * 0.5;
 
-    this.drawSkyAndSkyline(Math.sin(timeSec * 0.4) * 12);
+    this.ensureSkyCache(W, horizonY, 1);
+    ctx.drawImage(this.skyCacheCanvas, 0, 0);
 
-    for (let sy = HORIZON_Y; sy < H; sy++) {
-      const dy = sy - HORIZON_Y;
-      const scale = (dy + PERSPECTIVE_PAD) / REF_SPAN;
-      const z = Z_REF / scale - Z_OFFSET;
-      const wy = scrollY + z;
-      const fog = clamp(1 - scale * 1.15, 0, 0.52);
-      const band = Math.floor(wy / 34) & 1;
-      const grassCol = blendColor(band === 0 ? pal.grassBase : pal.grassShade, horizonColor, fog);
-      const roadHalf = Math.round(70 * scale);
-      const rowOffset = sy * W;
+    const groundGrad = ctx.createLinearGradient(0, horizonY, 0, H);
+    groundGrad.addColorStop(0, '#091826');
+    groundGrad.addColorStop(1, '#071a16');
+    ctx.fillStyle = groundGrad;
+    ctx.fillRect(0, horizonY, W, H - horizonY);
 
-      for (let sx = 0; sx < W; sx++) {
-        const dx = Math.abs(sx - halfW);
-        if (dx <= roadHalf) {
-          let col = band === 0 ? pal.asphalt : pal.asphaltGrain;
-          if (dx >= roadHalf - Math.max(1, Math.round(2 * scale))) {
-            col = pal.laneLine;
-          } else if (dx <= Math.max(0.6, 0.8 * scale) && Math.floor(wy / 16) % 2 === 0) {
-            col = pal.centerLine;
-          } else if (Math.abs(dx - 34 * scale) <= Math.max(0.6, 0.7 * scale) && Math.floor(wy / 16) % 2 === 0) {
-            col = pal.laneLine;
-          }
-          this.buf32[rowOffset + sx] = blendColor(col, horizonColor, fog);
-        } else if (dx <= roadHalf + Math.max(2, Math.round(4 * scale))) {
-          const curbCol = Math.floor(wy / 14) & 1 ? pal.curb : packColor(226, 232, 240);
-          this.buf32[rowOffset + sx] = blendColor(curbCol, horizonColor, fog);
-        } else {
-          this.buf32[rowOffset + sx] = grassCol;
-        }
+    this.drawWaterfrontReflection(ctx, W, H, horizonY, timeSec);
+
+    const strips = 56;
+    const stripH = (H - horizonY) / strips;
+    for (let s = 0; s < strips; s++) {
+      const sy0 = horizonY + s * stripH;
+      const sy1 = sy0 + stripH + 0.8;
+      const p0 = this.worldYFromScreenY(sy0, scrollY, H, horizonY);
+      const p1 = this.worldYFromScreenY(sy1, scrollY, H, horizonY);
+      const wyMid = (p0.wy + p1.wy) * 0.5;
+      const band = Math.floor(wyMid / 28) & 1;
+
+      const hw0 = 72 * p0.scale * worldScaleX;
+      const hw1 = 72 * p1.scale * worldScaleX;
+
+      ctx.fillStyle = band === 0 ? '#334155' : '#475569';
+      ctx.beginPath();
+      ctx.moveTo(halfW - hw0 - 6 * p0.scale, sy0);
+      ctx.lineTo(halfW + hw0 + 6 * p0.scale, sy0);
+      ctx.lineTo(halfW + hw1 + 6 * p1.scale, sy1);
+      ctx.lineTo(halfW - hw1 - 6 * p1.scale, sy1);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = band === 0 ? '#182234' : '#1d293e';
+      ctx.beginPath();
+      ctx.moveTo(halfW - hw0, sy0);
+      ctx.lineTo(halfW + hw0, sy0);
+      ctx.lineTo(halfW + hw1, sy1);
+      ctx.lineTo(halfW - hw1, sy1);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.strokeStyle = '#f59e0b';
+      ctx.lineWidth = Math.max(1, 2 * p1.scale);
+      ctx.beginPath();
+      ctx.moveTo(halfW - hw0 + 2 * p0.scale, sy0);
+      ctx.lineTo(halfW - hw1 + 2 * p1.scale, sy1);
+      ctx.moveTo(halfW + hw0 - 2 * p0.scale, sy0);
+      ctx.lineTo(halfW + hw1 - 2 * p1.scale, sy1);
+      ctx.stroke();
+
+      if (Math.floor(wyMid / 16) % 2 === 0) {
+        ctx.strokeStyle = 'rgba(241, 245, 249, 0.72)';
+        ctx.lineWidth = Math.max(0.8, 1.6 * p1.scale);
+        ctx.beginPath();
+        ctx.moveTo(halfW, sy0);
+        ctx.lineTo(halfW, sy1);
+        ctx.moveTo(halfW - hw0 * 0.5, sy0);
+        ctx.lineTo(halfW - hw1 * 0.5, sy1);
+        ctx.moveTo(halfW + hw0 * 0.5, sy0);
+        ctx.lineTo(halfW + hw1 * 0.5, sy1);
+        ctx.stroke();
       }
     }
 
-    // Scrolling 3D buildings, trees & streetlamps
-    const minRow = Math.floor(scrollY / 96) * 96;
+    const minRow = Math.floor(scrollY / 100) * 100;
     const rows: number[] = [];
-    for (let wy = minRow; wy <= scrollY + 820; wy += 96) rows.push(wy);
+    for (let wy = minRow; wy <= scrollY + 800; wy += 100) rows.push(wy);
     rows.sort((a, b) => b - a);
-
     for (const wy of rows) {
-      const proj = this.projectWorldY(wy, scrollY);
-      if (!proj) continue;
-      const seed = Math.abs(Math.floor(wy / 96) * 73);
-      const lx = halfW - Math.round(122 * proj.scale);
-      const rx = halfW + Math.round(122 * proj.scale);
-      this.drawLampPost3D(halfW - Math.round(74 * proj.scale), proj.sy, proj.scale, -1);
-      this.drawLampPost3D(halfW + Math.round(74 * proj.scale), proj.sy, proj.scale, 1);
-      if ((seed & 1) === 0) this.drawTree3D(lx, proj.sy, proj.scale, seed, pal);
-      else this.drawBuilding3D(lx, proj.sy, 28, 24, proj.scale, seed, pal, -1);
-      if (((seed + 1) & 1) === 0) this.drawTree3D(rx, proj.sy, proj.scale, seed + 3, pal);
-      else this.drawBuilding3D(rx, proj.sy, 28, 24, proj.scale, seed + 3, pal, 1);
+      const proj = this.projectWorldY(wy, scrollY, H, horizonY);
+      if (!proj || proj.sy < horizonY) continue;
+      const hw = 72 * proj.scale * worldScaleX;
+      this.drawLampPost3D(ctx, halfW - hw - 10 * proj.scale, proj.sy, proj.scale, -1, halfW - hw * 0.7);
+      this.drawLampPost3D(ctx, halfW + hw + 10 * proj.scale, proj.sy, proj.scale, 1, halfW + hw * 0.7);
+      this.drawTree3D(ctx, halfW - hw - 28 * proj.scale * worldScaleX, proj.sy, proj.scale, Math.floor(wy));
     }
 
-    // 3D demo cars
-    const lanes = [-48, -17, 17, 48];
-    const colors: CarColorKey[] = ['player', 'amber', 'red', 'emerald', 'violet', 'white'];
-    const cars = Array.from({ length: 7 }, (_, i) => ({
+    const lanes = [-46, -16, 16, 46];
+    const colors: CarColorKey[] = ['red', 'amber', 'player', 'emerald', 'violet', 'white'];
+    const cars = Array.from({ length: 6 }, (_, i) => ({
       i,
-      z: ((i * 110 + timeSec * (55 + (i % 3) * 20)) % 680) + 20,
+      z: ((i * 115 + timeSec * (55 + (i % 3) * 18)) % 650) + 25,
       laneWx: lanes[i % lanes.length]!,
       colKey: colors[i % colors.length]!,
     })).sort((a, b) => b.z - a.z);
 
     for (const c of cars) {
-      const proj = this.projectWorldY(scrollY + c.z, scrollY);
-      if (!proj || proj.sy < HORIZON_Y) continue;
-      const sx = halfW + Math.round(c.laneWx * proj.scale);
-      if (c.colKey === 'player') this.drawHeadlightCone(sx, proj.sy, 0, proj.scale, pal);
-      this.drawScaledRotatedCar(sx, proj.sy, c.colKey, c.i % 5 === 0, 0, proj.scale);
-    }
-
-    this.offCtx.putImageData(this.imageData, 0, 0);
-    const outCtx = targetCanvas.getContext('2d');
-    if (outCtx) {
-      outCtx.imageSmoothingEnabled = false;
-      outCtx.drawImage(this.offscreen, 0, 0, targetCanvas.width, targetCanvas.height);
+      const proj = this.projectWorldY(scrollY + c.z, scrollY, H, horizonY);
+      if (!proj || proj.sy < horizonY) continue;
+      const sx = halfW + c.laneWx * proj.scale * worldScaleX;
+      this.drawSportsCar3D(
+        ctx,
+        sx,
+        proj.sy,
+        c.colKey,
+        c.i % 4 === 0,
+        0,
+        proj.scale * Math.min(1.3, Math.max(0.9, worldScaleX * 0.65)),
+        c.colKey === 'red'
+      );
     }
   }
 }

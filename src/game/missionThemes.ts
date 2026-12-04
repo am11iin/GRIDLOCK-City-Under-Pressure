@@ -96,6 +96,14 @@ export interface GarageLivery {
 
 export const GARAGE_LIVERIES: readonly GarageLivery[] = [
   {
+    id: 'red',
+    name: 'Rouge Corsa GT',
+    tagline: 'Superbe carrosserie rouge racing à reflets nocturnes',
+    previewHex: '#ef4444',
+    topSpeedLabel: '195 km/h',
+    handlingLabel: 'Précision Pro',
+  },
+  {
     id: 'player',
     name: 'Cyan Apex GT',
     tagline: 'Châssis officiel Gridlock — équilibre aérodynamique',
@@ -134,13 +142,13 @@ const GARAGE_STORAGE_KEY = 'gridlock_garage_livery_v1';
 export function loadSavedLivery(): CarColorKey {
   try {
     const val = window.localStorage.getItem(GARAGE_STORAGE_KEY);
-    if (val === 'player' || val === 'amber' || val === 'violet' || val === 'emerald') {
+    if (val === 'red' || val === 'player' || val === 'amber' || val === 'violet' || val === 'emerald') {
       return val;
     }
   } catch {
     // Ignore storage issues
   }
-  return 'player';
+  return 'red';
 }
 
 export function saveLivery(key: CarColorKey): void {

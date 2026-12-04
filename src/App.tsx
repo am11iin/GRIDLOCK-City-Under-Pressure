@@ -40,6 +40,11 @@ const INITIAL_HUD: LiveHudSnapshot = {
   braking: false,
   currentBranchLabel: MISSIONS[1].routeLabels[0] ?? 'Route A',
   bannerText: null,
+  playerX: -11,
+  playerY: 30,
+  roadLength: MISSIONS[1].roadLength,
+  routeCount: MISSIONS[1].branches,
+  rivalsMapDots: [],
 };
 
 export function App() {
@@ -361,8 +366,8 @@ export function App() {
 
   return (
     <main className="relative h-screen w-screen overflow-hidden bg-[var(--bg-void)]">
-      {/* Native HTML5 Canvas with direct Uint32Array ImageData Summer Renderer */}
-      <canvas ref={canvasRef} className="pixel-canvas block h-full w-full" />
+      {/* Native HD HTML5 Canvas 3D Arcade Highway Renderer */}
+      <canvas ref={canvasRef} className="block h-full w-full" />
 
       {screen === 'title' && (
         <TitleScreen

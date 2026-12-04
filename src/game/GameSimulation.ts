@@ -441,6 +441,13 @@ export class GameSimulation {
       braking: player.braking,
       currentBranchLabel: this.getMissionLabel(),
       bannerText: this.bannerText,
+      playerX: player.x,
+      playerY: player.y,
+      roadLength: this.roadLength,
+      routeCount: this.routeCount,
+      rivalsMapDots: racers
+        .filter((r) => r.role === 'ai')
+        .map((r) => ({ x: r.x, y: r.y, isRival: true })),
     };
   }
 

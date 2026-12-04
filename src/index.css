@@ -47,6 +47,18 @@ body,
   transform: skewX(8deg);
 }
 
+.hud-chamfer {
+  clip-path: polygon(
+    10px 0%,
+    100% 0%,
+    100% calc(100% - 10px),
+    calc(100% - 10px) 100%,
+    0% 100%,
+    0% 10px
+  );
+  border-radius: 6px;
+}
+
 .racing-grid-bg {
   background-image:
     linear-gradient(to right, rgba(34, 211, 238, 0.04) 1px, transparent 1px),
