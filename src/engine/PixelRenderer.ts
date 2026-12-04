@@ -371,15 +371,19 @@ export class PixelRenderer {
       const cong = sim.visual.congestionByRoute[rIdx] ?? 0.25;
 
       // Filter active samples (stop eliminated branch smoothly after split 0)
-      const branchPts = samples.map((wy) => {
-        const t = clamp(wy / roadLen, 0, 1);
-        const cx = halfW + getRouteCenterX(rIdx, rCount, wy, roadLen) * zoom;
-        const hw = getRoadHalfWidth(t, rCount) * zoom;
-        const sy = worldToScreenY(wy);
-        const { envelope } = getSplitEnvelope(t);
-        const eliminated = sim.visual.eliminatedPlayerRoutes.includes(rIdx) && t > 0.36;
-        return { wy, t, cx, hw, sy, inSplit: envelope > 0.15, eliminated };
-      });
+      const branchPts = samples
+        .map((wy) => {
+          const t = clamp(wy / roadLen, 0, 1);
+          const cx = halfW + getRouteCenterX(rIdx, rCount, wy, roadLen) * zoom;
+          const hw = getRoadHalfWidth(t, rCount) * zoom;
+          const sy = worldToScreenY(wy);
+          const { envelope } = getSplitEnvelope(t);
+          const eliminated = sim.visual.eliminatedPlayerRoutes.includes(rIdx) && t > 0.36;
+          return { wy, t, cx, hw, sy, inSplit: envelope > 0.15, eliminated };
+        })
+        .filter((p) => !p.eliminated);
+
+      if (branchPts.length < 2) continue;
 
       // Outer curb / sidewalk polygon
       ctx.fillStyle = '#293548';

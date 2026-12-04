@@ -24,7 +24,7 @@ export function TitleScreen({
   const completedCount = Object.values(save.missions).filter((m) => m.completed).length;
 
   return (
-    <div className="relative fixed inset-0 z-10 flex flex-col justify-between overflow-hidden bg-[#060d1b]">
+    <div className="fixed inset-0 z-10 flex flex-col justify-between overflow-y-auto bg-[#060d1b]">
       {/* Stylized 3D City Intersection Backdrop */}
       <img
         src="/art/title-bg.jpg"
@@ -130,7 +130,7 @@ export function TitleScreen({
         </div>
 
         {/* Tagline Quote with Gold Accent Bar */}
-        <div className="mt-4 border-l-3 border-amber-400 pl-3.5 text-sm leading-relaxed text-slate-200">
+        <div className="mt-3 border-l-[3px] border-amber-400 pl-3.5 text-xs leading-relaxed text-slate-200 sm:mt-4 sm:text-sm">
           <div>Chaque décision a une conséquence.</div>
           <div>Chaque manœuvre crée de la pression.</div>
           <div className="font-bold text-amber-400">
