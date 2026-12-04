@@ -68,6 +68,7 @@ export function App() {
     learningEngineRef.current!.getProgress()
   );
   const [selectedLivery, setSelectedLivery] = useState<CarColorKey>(() => loadSavedLivery());
+  const [educationalMode, setEducationalMode] = useState(true);
   const [activeSituation, setActiveSituation] = useState<StrategicSituation | null>(null);
   const [activeFeedback, setActiveFeedback] = useState<LearningFeedbackMessage | null>(null);
   const [missionReport, setMissionReport] = useState<MissionAnalysisReport | null>(null);
@@ -372,12 +373,18 @@ export function App() {
       {screen === 'title' && (
         <TitleScreen
           save={save}
+          educationalMode={educationalMode}
+          onToggleEducationalMode={() => {
+            soundEngine.playClick();
+            setEducationalMode((prev) => !prev);
+          }}
           onPlay={() => startMissionRace(save.unlockedMission)}
           onOpenMissions={() => {
             soundEngine.playClick();
             setScreen('missions');
           }}
           onToggleMute={handleToggleMute}
+          onChangeVolume={handleChangeVolume}
         />
       )}
 
@@ -418,8 +425,8 @@ export function App() {
           <TopHud
             mission={MISSIONS[missionId]}
             hud={hud}
-            situation={activeSituation}
-            feedback={activeFeedback}
+            situation={educationalMode ? activeSituation : null}
+            feedback={educationalMode ? activeFeedback : null}
             onOpenPause={handlePauseToggle}
           />
 
