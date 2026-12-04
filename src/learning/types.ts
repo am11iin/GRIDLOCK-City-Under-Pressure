@@ -106,11 +106,19 @@ export interface PureNashMissionReport {
 export interface MixedNashMissionReport {
   concept: 'mixed_nash';
   missionId: 2;
+  playerName: string;
+  opponentName: string;
+  rowLabels: readonly string[];
+  colLabels: readonly string[];
+  matrix: readonly [readonly [PayoffPair, PayoffPair], readonly [PayoffPair, PayoffPair]];
+  matrixAnalysis: Strategy2x2Analysis;
   solution: MixedNashSolution;
   observedPlayerCounts: [number, number];
+  observedAiCounts: [number, number];
   observedPlayerFreqA: number;
   sampleSize: number;
   sampleTooSmallForMixedProof: boolean;
+  splitRecords: SplitDecisionRecord[];
   indifferenceNote: string;
 }
 
@@ -121,25 +129,40 @@ export interface DominanceEliminationStep {
   eliminatedLabel: string;
   dominatedByIndex: number;
   dominatedByLabel: string;
+  remainingRows: number[];
+  remainingCols: number[];
   validation: DominanceValidation;
 }
 
 export interface DominanceMissionReport {
   concept: 'strict_dominance';
   missionId: 3;
+  playerName: string;
+  opponentName: string;
+  rowLabels: readonly string[];
+  colLabels: readonly string[];
+  matrix: readonly (readonly PayoffPair[])[];
   eliminationSteps: DominanceEliminationStep[];
   survivingPlayerIndex: number | null;
   survivingOpponentIndex: number | null;
   playerHitDominatedCount: number;
+  playerHitSurvivorCount: number;
+  splitRecords: SplitDecisionRecord[];
 }
 
 export interface ParetoMissionReport {
   concept: 'pareto_optimality';
   missionId: 4;
+  playerName: string;
+  routeLabels: readonly string[];
   configs: ParetoConfig[];
   nashTrapConfig: ParetoConfig | null;
   paretoOptimalConfigs: ParetoConfig[];
+  bestCollectiveConfig: ParetoConfig | null;
   playerBalancedCount: number;
+  playerExpressCount: number;
+  observedConfigIds: string[];
+  splitRecords: SplitDecisionRecord[];
 }
 
 export type MissionAnalysisReport =

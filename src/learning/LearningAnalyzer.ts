@@ -236,43 +236,96 @@ export class LearningAnalyzer {
   }
 
   /**
-   * Reusable preparation analyzer for Mission 2 (Mixed Nash Equilibrium).
+   * Analyzer for Mission 2 (Mixed Nash Equilibrium).
    * Explicitly guards against treating a small sample (e.g., 3 splits) as proof of a mixed strategy.
    */
-  public analyzeMission2(summary: RaceSummary): MixedNashMissionReport {
+  public analyzeMission2(
+    splitRecords: readonly SplitDecisionRecord[],
+    summary: RaceSummary
+  ): MixedNashMissionReport {
+    const cfg = MISSIONS[2];
+    const matrixAnalysis = analyzePureNash2x2(MISSION_2_MATRIX);
     const solution = solveMixedNash2x2(MISSION_2_MATRIX);
     const counts: [number, number] = [0, 0];
-    for (const c of summary.splitChoices) {
-      if (c === 0) counts[0]++;
+    const aiCounts: [number, number] = [0, 0];
+
+    const resolvedRecords: SplitDecisionRecord[] =
+      splitRecords.length > 0
+        ? [...splitRecords]
+        : summary.splitChoices.map((pChoice, idx) => {
+            const aChoice = summary.aiSplitChoices[idx] ?? 0;
+            return {
+              splitIdx: idx,
+              playerChoice: pChoice,
+              opponentChoice: aChoice,
+              playerLabel: cfg.routeLabels[pChoice] ?? `Route ${pChoice + 1}`,
+              opponentLabel: cfg.aiLabels[aChoice] ?? `AI ${aChoice + 1}`,
+              rivalsOnSameBranch: pChoice === aChoice ? 2 : 1,
+              totalRivals: Math.max(1, summary.totalRacers - 1),
+            };
+          });
+
+    for (const r of resolvedRecords) {
+      if (r.playerChoice === 0) counts[0]++;
       else counts[1]++;
+      if (r.opponentChoice === 0) aiCounts[0]++;
+      else aiCounts[1]++;
     }
-    const sampleSize = summary.splitChoices.length;
+
+    const sampleSize = resolvedRecords.length;
     const observedPlayerFreqA = sampleSize > 0 ? counts[0] / sampleSize : 0;
     const sampleTooSmallForMixedProof = sampleSize < 5;
 
     return {
       concept: 'mixed_nash',
       missionId: 2,
+      playerName: 'You (Driver 1)',
+      opponentName: 'Adaptive & Patrol Rivals (Driver 2)',
+      rowLabels: cfg.routeLabels,
+      colLabels: cfg.aiLabels,
+      matrix: MISSION_2_MATRIX,
+      matrixAnalysis,
       solution,
       observedPlayerCounts: counts,
+      observedAiCounts: aiCounts,
       observedPlayerFreqA,
       sampleSize,
       sampleTooSmallForMixedProof,
+      splitRecords: resolvedRecords,
       indifferenceNote: sampleTooSmallForMixedProof
-        ? `A single race only has ${sampleSize} splits — too few observations to prove a long-run probability distribution, though varying routes keeps adaptive rivals from predicting you.`
+        ? `One race only has ${sampleSize} splits — never treat a tiny sample (or a single choice) as proof of a mixed strategy! Still, varying your lanes prevented adaptive rivals from locking onto a predictable pattern.`
         : `Across ${sampleSize} decisions, your empirical Fast Lane rate (${Math.round(observedPlayerFreqA * 100)}%) can be compared against the equilibrium target p* = ${Math.round(solution.playerProbA * 100)}%.`,
     };
   }
 
   /**
-   * Reusable preparation analyzer for Mission 3 (Strict Dominance / IESDS).
+   * Analyzer for Mission 3 (Strict Dominance / IESDS).
    * Runs real iterative elimination using checkStrictDominance & findStrictlyDominatedInSubgame.
    */
-  public analyzeMission3(summary: RaceSummary): DominanceMissionReport {
+  public analyzeMission3(
+    splitRecords: readonly SplitDecisionRecord[],
+    summary: RaceSummary
+  ): DominanceMissionReport {
     const cfg = MISSIONS[3];
     const activeRows = [0, 1, 2];
     const activeCols = [0, 1, 2];
     const eliminationSteps: DominanceEliminationStep[] = [];
+
+    const resolvedRecords: SplitDecisionRecord[] =
+      splitRecords.length > 0
+        ? [...splitRecords]
+        : summary.splitChoices.map((pChoice, idx) => {
+            const aChoice = summary.aiSplitChoices[idx] ?? (idx === 0 ? 2 : 1);
+            return {
+              splitIdx: idx,
+              playerChoice: pChoice,
+              opponentChoice: aChoice,
+              playerLabel: cfg.routeLabels[pChoice] ?? `Route ${pChoice + 1}`,
+              opponentLabel: cfg.aiLabels[aChoice] ?? `Wave ${aChoice + 1}`,
+              rivalsOnSameBranch: 1,
+              totalRivals: Math.max(1, summary.totalRacers - 1),
+            };
+          });
 
     let round = 1;
     while (activeRows.length > 1 || activeCols.length > 1) {
@@ -296,6 +349,14 @@ export class LearningAnalyzer {
         cfg.aiLabels
       );
 
+      if (first.side === 'player') {
+        const idx = activeRows.indexOf(first.index);
+        if (idx >= 0) activeRows.splice(idx, 1);
+      } else {
+        const idx = activeCols.indexOf(first.index);
+        if (idx >= 0) activeCols.splice(idx, 1);
+      }
+
       const labels = first.side === 'player' ? cfg.routeLabels : cfg.aiLabels;
       eliminationSteps.push({
         round,
@@ -304,41 +365,80 @@ export class LearningAnalyzer {
         eliminatedLabel: labels[first.index] ?? `Option ${first.index + 1}`,
         dominatedByIndex: first.dominatedByIndex,
         dominatedByLabel: labels[first.dominatedByIndex] ?? `Option ${first.dominatedByIndex + 1}`,
+        remainingRows: [...activeRows],
+        remainingCols: [...activeCols],
         validation,
       });
 
-      if (first.side === 'player') {
-        const idx = activeRows.indexOf(first.index);
-        if (idx >= 0) activeRows.splice(idx, 1);
-      } else {
-        const idx = activeCols.indexOf(first.index);
-        if (idx >= 0) activeCols.splice(idx, 1);
-      }
       round++;
     }
 
     return {
       concept: 'strict_dominance',
       missionId: 3,
+      playerName: 'You (Driver 1)',
+      opponentName: 'City Traffic Waves',
+      rowLabels: cfg.routeLabels,
+      colLabels: cfg.aiLabels,
+      matrix: MISSION_3_MATRIX,
       eliminationSteps,
       survivingPlayerIndex: activeRows.length === 1 ? activeRows[0]! : null,
       survivingOpponentIndex: activeCols.length === 1 ? activeCols[0]! : null,
-      playerHitDominatedCount: summary.splitChoices.filter((c) => c === 2).length,
+      playerHitDominatedCount: resolvedRecords.filter((r) => r.playerChoice === 2).length,
+      playerHitSurvivorCount: resolvedRecords.filter((r) => r.playerChoice === 1).length,
+      splitRecords: resolvedRecords,
     };
   }
 
   /**
-   * Reusable preparation analyzer for Mission 4 (Pareto Optimality vs Nash Trap).
+   * Analyzer for Mission 4 (Pareto Optimality vs Nash Trap).
    */
-  public analyzeMission4(summary: RaceSummary): ParetoMissionReport {
+  public analyzeMission4(
+    splitRecords: readonly SplitDecisionRecord[],
+    summary: RaceSummary
+  ): ParetoMissionReport {
+    const cfg = MISSIONS[4];
     const configs = buildParetoCityConfigs();
+    const resolvedRecords: SplitDecisionRecord[] =
+      splitRecords.length > 0
+        ? [...splitRecords]
+        : summary.splitChoices.map((pChoice, idx) => {
+            const aChoice = summary.aiSplitChoices[idx] ?? 0;
+            return {
+              splitIdx: idx,
+              playerChoice: pChoice,
+              opponentChoice: aChoice,
+              playerLabel: cfg.routeLabels[pChoice] ?? `Route ${pChoice + 1}`,
+              opponentLabel: aChoice === 1 ? 'Balanced Ring (B)' : 'Expressway (E)',
+              rivalsOnSameBranch: pChoice === aChoice ? 3 : 1,
+              totalRivals: Math.max(1, summary.totalRacers - 1),
+            };
+          });
+
+    const observedConfigIds = resolvedRecords.map((r) => {
+      const c1 = r.playerChoice === 1 ? 'B' : 'E';
+      const c2 = r.opponentChoice === 1 ? 'B' : 'E';
+      const c3 = r.rivalsOnSameBranch >= 3 && r.playerChoice === 1 ? 'B' : r.opponentChoice === 1 && r.playerChoice === 1 ? 'B' : 'E';
+      return `${c1}${c2}${c3}`;
+    });
+
+    const paretoOptimalConfigs = configs.filter((c) => c.isParetoOptimal);
+    const bestCollectiveConfig =
+      [...paretoOptimalConfigs].sort((a, b) => a.totalCost - b.totalCost)[0] ?? null;
+
     return {
       concept: 'pareto_optimality',
       missionId: 4,
+      playerName: 'You (Driver 1)',
+      routeLabels: cfg.routeLabels,
       configs,
       nashTrapConfig: configs.find((c) => c.isNash && !c.isParetoOptimal) ?? null,
-      paretoOptimalConfigs: configs.filter((c) => c.isParetoOptimal),
-      playerBalancedCount: summary.splitChoices.filter((c) => c === 1).length,
+      paretoOptimalConfigs,
+      bestCollectiveConfig,
+      playerBalancedCount: resolvedRecords.filter((r) => r.playerChoice === 1).length,
+      playerExpressCount: resolvedRecords.filter((r) => r.playerChoice === 0).length,
+      observedConfigIds,
+      splitRecords: resolvedRecords,
     };
   }
 
@@ -351,11 +451,11 @@ export class LearningAnalyzer {
       case 1:
         return this.analyzeMission1(splitRecords, summary);
       case 2:
-        return this.analyzeMission2(summary);
+        return this.analyzeMission2(splitRecords, summary);
       case 3:
-        return this.analyzeMission3(summary);
+        return this.analyzeMission3(splitRecords, summary);
       case 4:
-        return this.analyzeMission4(summary);
+        return this.analyzeMission4(splitRecords, summary);
     }
   }
 }

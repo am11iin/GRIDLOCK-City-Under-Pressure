@@ -9,6 +9,7 @@ import { TopHud } from './components/TopHud';
 import { PixelRenderer } from './engine/PixelRenderer';
 import { GameSimulation, type InputState } from './game/GameSimulation';
 import { MISSIONS } from './game/missions';
+import { getConceptForMission } from './learning/LearningAnalyzer';
 import { LearningEngine } from './learning/LearningEngine';
 import type {
   LearningFeedbackMessage,
@@ -384,6 +385,7 @@ export function App() {
       {screen === 'assessment' && (
         <AssessmentModal
           save={save}
+          learningProgress={learningProgress}
           onBackToMissions={() => {
             soundEngine.playClick();
             setScreen('missions');
@@ -422,6 +424,13 @@ export function App() {
               onDeviationTested={() => {
                 if (learningEngineRef.current) {
                   setLearningProgress(learningEngineRef.current.recordDeviationVerified('pure_nash'));
+                }
+              }}
+              onConceptTested={() => {
+                if (learningEngineRef.current) {
+                  setLearningProgress(
+                    learningEngineRef.current.recordDeviationVerified(getConceptForMission(missionId))
+                  );
                 }
               }}
               onReplay={() => startMissionRace(missionId)}

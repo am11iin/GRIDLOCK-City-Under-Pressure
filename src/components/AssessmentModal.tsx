@@ -1,15 +1,23 @@
 import { MISSIONS } from '../game/missions';
+import { getConceptForMission } from '../learning/LearningAnalyzer';
+import type { LearningProgressState } from '../learning/types';
 import type { MissionId, SaveDataV2 } from '../types/game';
 
 interface AssessmentModalProps {
   save: SaveDataV2;
+  learningProgress?: LearningProgressState;
   onBackToMissions: () => void;
   onPlayMission: (id: MissionId) => void;
 }
 
 const IDS: MissionId[] = [1, 2, 3, 4];
 
-export function AssessmentModal({ save, onBackToMissions, onPlayMission }: AssessmentModalProps) {
+export function AssessmentModal({
+  save,
+  learningProgress,
+  onBackToMissions,
+  onPlayMission,
+}: AssessmentModalProps) {
   const completedCount = IDS.filter((id) => save.missions[id].completed).length;
   const avgMastery = Math.round(
     IDS.reduce((acc, id) => acc + save.missions[id].masteryMetric, 0) / 4
@@ -79,6 +87,7 @@ export function AssessmentModal({ save, onBackToMissions, onPlayMission }: Asses
           {IDS.map((id) => {
             const m = MISSIONS[id];
             const prog = save.missions[id];
+            const conceptEntry = learningProgress?.concepts[getConceptForMission(id)];
             return (
               <div
                 key={id}
@@ -109,7 +118,7 @@ export function AssessmentModal({ save, onBackToMissions, onPlayMission }: Asses
                   </div>
                   <p className="mt-2 text-[11px] leading-relaxed text-[var(--text-muted)]">
                     {prog.completed
-                      ? `Completed (${prog.attempts} ${prog.attempts === 1 ? 'run' : 'runs'}, ${prog.mistakes} invalid ${prog.mistakes === 1 ? 'check' : 'checks'}).`
+                      ? `Completed (${prog.attempts} ${prog.attempts === 1 ? 'run' : 'runs'}, ${prog.mistakes} ${prog.mistakes === 1 ? 'collision' : 'collisions'})${conceptEntry ? ` • ${conceptEntry.comprehensionReady ? '✓ Proof Verified' : `${conceptEntry.deviationsVerified} interactive checks`}` : ''}.`
                       : m.subtitle}
                   </p>
                 </div>

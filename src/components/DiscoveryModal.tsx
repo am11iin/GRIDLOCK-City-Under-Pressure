@@ -11,13 +11,17 @@ import {
 } from '../game/missions';
 import type { MissionAnalysisReport } from '../learning/types';
 import type { MissionConfig, RaceSummary } from '../types/game';
+import { DominanceExplanation } from './Learning/DominanceExplanation';
+import { MixedNashExplanation } from './Learning/MixedNashExplanation';
 import { NashExplanation } from './Learning/NashExplanation';
+import { ParetoExplanation } from './Learning/ParetoExplanation';
 
 interface DiscoveryModalProps {
   mission: MissionConfig;
   summary: RaceSummary;
   report?: MissionAnalysisReport | null;
   onDeviationTested?: (row: number, col: number) => void;
+  onConceptTested?: () => void;
   onReplay: () => void;
   onNext: () => void;
 }
@@ -27,6 +31,7 @@ export function DiscoveryModal({
   summary,
   report,
   onDeviationTested,
+  onConceptTested,
   onReplay,
   onNext,
 }: DiscoveryModalProps) {
@@ -134,6 +139,12 @@ export function DiscoveryModal({
         <div className="mt-4">
           {mission.id === 1 && report?.concept === 'pure_nash' ? (
             <NashExplanation report={report} onDeviationTested={onDeviationTested} />
+          ) : mission.id === 2 && report?.concept === 'mixed_nash' ? (
+            <MixedNashExplanation report={report} onConceptTested={onConceptTested} />
+          ) : mission.id === 3 && report?.concept === 'strict_dominance' ? (
+            <DominanceExplanation report={report} onConceptTested={onConceptTested} />
+          ) : mission.id === 4 && report?.concept === 'pareto_optimality' ? (
+            <ParetoExplanation report={report} onConceptTested={onConceptTested} />
           ) : (
             <div className="rounded-xl border border-white/10 bg-white/5 p-3.5">
               <div className="mb-2 font-mono text-[10px] font-bold tracking-widest uppercase text-[var(--accent-primary)]">

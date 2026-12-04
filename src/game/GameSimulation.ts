@@ -860,9 +860,10 @@ export class GameSimulation {
         (r) => (r.splitChoices[splitIdx] ?? r.routeIdx) === 1
       ).length;
       const d2Char: 'E' | 'B' = balancedRivals >= 2 ? 'B' : 'E';
+      const d3Char: 'E' | 'B' = balancedRivals >= 3 ? 'B' : 'E';
       const pChar: 'E' | 'B' = playerBranch === 0 ? 'E' : 'B';
       const matched = configs.find(
-        (c) => c.choices[0] === pChar && c.choices[1] === d2Char && c.choices[2] === 'E'
+        (c) => c.choices[0] === pChar && c.choices[1] === d2Char && c.choices[2] === d3Char
       );
       const aiChoice = d2Char === 'B' ? 1 : 0;
       this.aiSplitChoices.push(aiChoice);

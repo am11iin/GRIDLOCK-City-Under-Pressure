@@ -179,7 +179,7 @@ export class LearningTracker {
       comprehensionReady:
         report.concept === 'pure_nash'
           ? prev.comprehensionReady || (discoveredCells.size >= 1 && prev.deviationsVerified >= 1)
-          : prev.comprehensionReady || alignmentPct >= 66,
+          : prev.comprehensionReady || (alignmentPct >= 66 && prev.deviationsVerified >= 1),
       lastUpdatedAt: now,
     };
 
@@ -205,7 +205,7 @@ export class LearningTracker {
         concept === 'pure_nash'
           ? prev.comprehensionReady ||
             (this.state.discoveredPureNashCells.length >= 1 && nextVerified >= 1)
-          : prev.comprehensionReady,
+          : prev.comprehensionReady || (prev.runsCompleted >= 1 && nextVerified >= 1),
       lastUpdatedAt: new Date().toISOString(),
     };
 
