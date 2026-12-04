@@ -7,7 +7,9 @@ import { PauseModal } from './components/PauseModal';
 import { TitleScreen } from './components/TitleScreen';
 import { TopHud } from './components/TopHud';
 import { PixelRenderer } from './engine/PixelRenderer';
+import type { CarColorKey } from './engine/PixelSprites';
 import { GameSimulation, type InputState } from './game/GameSimulation';
+import { loadSavedLivery, saveLivery } from './game/missionThemes';
 import { MISSIONS } from './game/missions';
 import { getConceptForMission } from './learning/LearningAnalyzer';
 import { LearningEngine } from './learning/LearningEngine';
@@ -60,6 +62,7 @@ export function App() {
   const [learningProgress, setLearningProgress] = useState<LearningProgressState>(() =>
     learningEngineRef.current!.getProgress()
   );
+  const [selectedLivery, setSelectedLivery] = useState<CarColorKey>(() => loadSavedLivery());
   const [activeSituation, setActiveSituation] = useState<StrategicSituation | null>(null);
   const [activeFeedback, setActiveFeedback] = useState<LearningFeedbackMessage | null>(null);
   const [missionReport, setMissionReport] = useState<MissionAnalysisReport | null>(null);
@@ -149,6 +152,7 @@ export function App() {
       const h = rendererRef.current?.bufH ?? 270;
       const cfg = MISSIONS[id];
       const sim = new GameSimulation(id, w, h, {
+        playerColorKey: selectedLivery,
         onApproachingSplit: (splitIdx, currentBranchIdx) => {
           const engine = learningEngineRef.current;
           if (!engine) return;
@@ -196,8 +200,14 @@ export function App() {
       setScreen('playing');
       soundEngine.startEngine();
     },
-    [recordRaceCompletion]
+    [recordRaceCompletion, selectedLivery]
   );
+
+  const handleChangeLivery = useCallback((livery: CarColorKey) => {
+    soundEngine.playClick();
+    saveLivery(livery);
+    setSelectedLivery(livery);
+  }, []);
 
   const handleToggleMute = useCallback(() => {
     soundEngine.playClick();
@@ -370,6 +380,10 @@ export function App() {
         <MissionSelect
           save={save}
           learningProgress={learningProgress}
+          selectedLivery={selectedLivery}
+          onChangeLivery={handleChangeLivery}
+          onChangeVolume={handleChangeVolume}
+          onToggleMute={handleToggleMute}
           onSelectMission={startMissionRace}
           onOpenAssessment={() => {
             soundEngine.playClick();

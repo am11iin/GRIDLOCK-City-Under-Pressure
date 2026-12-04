@@ -1,4 +1,5 @@
 import type { GameSimulation } from '../game/GameSimulation';
+import { MISSION_THEMES } from '../game/missionThemes';
 import {
   clamp,
   CROSS_STREETS_T,
@@ -8,6 +9,7 @@ import {
   SPLIT_WINDOWS,
 } from '../game/roadGeometry';
 import { packColor, SUMMER_PALETTE, unpackRGBA, type CityPalette } from '../game/seasons';
+import type { MissionId } from '../types/game';
 import { getCarSprite, getGlyph, type CarColorKey } from './PixelSprites';
 
 const HORIZON_Y = 48;
@@ -148,17 +150,22 @@ export class PixelRenderer {
   }
 
   /**
-   * Renders the Summer Sunset/Cyan 3D Sky & Distant Downtown Skyline above HORIZON_Y.
+   * Renders the 3D Sky & Distant Downtown Skyline above HORIZON_Y with mission-specific lighting.
    */
-  private drawSkyAndSkyline(camXOffset: number): void {
+  private drawSkyAndSkyline(camXOffset: number, missionId: MissionId = 1): void {
     const W = this.bufW;
     const halfW = W >> 1;
+    const theme = MISSION_THEMES[missionId];
+    const [tr, tg, tb] = theme.skyTopRGB;
+    const [br, bg, bb] = theme.skyBottomRGB;
+    const [sr, sg, sb] = theme.sunRGB;
+    const [lr, lg, lb] = theme.horizonLineRGB;
 
     for (let sy = 0; sy < HORIZON_Y; sy++) {
       const t = sy / HORIZON_Y;
-      const r = lerpChannel(8, 36, t * t);
-      const g = lerpChannel(18, 74, t);
-      const b = lerpChannel(42, 118, t);
+      const r = lerpChannel(tr, br, t * t);
+      const g = lerpChannel(tg, bg, t);
+      const b = lerpChannel(tb, bb, t);
       const skyCol = packColor(r, g, b);
       const rowOff = sy * W;
       for (let sx = 0; sx < W; sx++) {
@@ -166,7 +173,7 @@ export class PixelRenderer {
       }
     }
 
-    // Warm horizon sun glow
+    // Warm horizon sun / neon atmospheric glow
     const sunX = halfW - Math.round(camXOffset * 0.15);
     const sunY = HORIZON_Y - 6;
     for (let sy = Math.max(4, sunY - 20); sy < HORIZON_Y; sy++) {
@@ -175,10 +182,10 @@ export class PixelRenderer {
         const dx = sx - sunX;
         const dist2 = dx * dx + dy * dy * 2.2;
         if (dist2 < 120) {
-          this.addLightPx(sx, sy, 95, 72, 24);
+          this.addLightPx(sx, sy, Math.round(sr * 0.35), Math.round(sg * 0.35), Math.round(sb * 0.35));
         } else if (dist2 < 650) {
-          const fall = Math.round((1 - dist2 / 650) * 42);
-          this.addLightPx(sx, sy, fall, Math.round(fall * 0.75), Math.round(fall * 0.45));
+          const fall = (1 - dist2 / 650) * 0.18;
+          this.addLightPx(sx, sy, Math.round(sr * fall), Math.round(sg * fall), Math.round(sb * fall));
         }
       }
     }
@@ -200,10 +207,10 @@ export class PixelRenderer {
       { ox: 170, w: 24, h: 23 },
     ];
 
-    const bCol = packColor(15, 28, 48);
-    const bSide = packColor(10, 20, 36);
-    const winCyan = packColor(34, 211, 238);
-    const winWarm = packColor(250, 204, 21);
+    const bCol = packColor(15, 24, 44);
+    const bSide = packColor(10, 18, 34);
+    const winAccent = packColor(lr, lg, lb);
+    const winWarm = packColor(sr, sg, sb);
 
     for (let i = 0; i < towerSpec.length; i++) {
       const sp = towerSpec[i]!;
@@ -214,17 +221,17 @@ export class PixelRenderer {
       for (let wy = topY + 4; wy < HORIZON_Y - 3; wy += 4) {
         for (let wx = bx + 3; wx < bx + sp.w - 6; wx += 4) {
           if (((wx * 13 + wy * 7 + i) & 3) === 0) {
-            this.setPx(wx, wy, ((i + wy) & 1) === 0 ? winCyan : winWarm);
+            this.setPx(wx, wy, ((i + wy) & 1) === 0 ? winAccent : winWarm);
           }
         }
       }
     }
 
     // Crisp horizon separator line
-    const horCol = packColor(56, 189, 248);
+    const horCol = packColor(lr, lg, lb);
     const rowOff = (HORIZON_Y - 1) * W;
     for (let sx = 0; sx < W; sx++) {
-      this.buf32[rowOff + sx] = blendColor(this.buf32[rowOff + sx]!, horCol, 0.35);
+      this.buf32[rowOff + sx] = blendColor(this.buf32[rowOff + sx]!, horCol, 0.42);
     }
   }
 
@@ -421,11 +428,13 @@ export class PixelRenderer {
     const rCount = sim.routeCount;
     const roadLen = sim.roadLength;
     const pulse = Math.sin(sim.elapsedGlobal * 7) * 0.5 + 0.5;
-    const horizonColor = packColor(28, 66, 98);
+    const mTheme = MISSION_THEMES[sim.missionId];
+    const [fr, fg, fb] = mTheme.horizonFogRGB;
+    const horizonColor = packColor(fr, fg, fb);
 
     // ── Pass 0: 3D Sky & Downtown Skyline ──
     const playerX = sim.getPlayer().x;
-    this.drawSkyAndSkyline(playerX);
+    this.drawSkyAndSkyline(playerX, sim.missionId);
 
     // ── Pass 1: Pseudo-3D Perspective Terrain & Multi-Split Highway ──
     for (let sy = HORIZON_Y; sy < H; sy++) {

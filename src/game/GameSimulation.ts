@@ -205,6 +205,7 @@ export class GameSimulation {
   private finishTriggered = false;
   private activeApproachSplit: number | null = null;
   private lastApproachBranch = -1;
+  private playerColorKey: CarColorKey = 'player';
   private onRaceFinishCallback: ((summary: RaceSummary) => void) | null = null;
   private onApproachingSplitCallback: ((splitIdx: number, currentBranchIdx: number) => void) | null = null;
   private onLeaveApproachCallback: (() => void) | null = null;
@@ -227,6 +228,7 @@ export class GameSimulation {
     viewportW: number,
     viewportH: number,
     callbacks?: {
+      playerColorKey?: CarColorKey;
       onRaceFinish?: (summary: RaceSummary) => void;
       onApproachingSplit?: (splitIdx: number, currentBranchIdx: number) => void;
       onLeaveApproach?: () => void;
@@ -247,6 +249,7 @@ export class GameSimulation {
     const cfg = MISSIONS[missionId];
     this.routeCount = cfg.branches;
     this.roadLength = cfg.roadLength;
+    this.playerColorKey = callbacks?.playerColorKey ?? 'player';
     this.onRaceFinishCallback = callbacks?.onRaceFinish ?? null;
     this.onApproachingSplitCallback = callbacks?.onApproachingSplit ?? null;
     this.onLeaveApproachCallback = callbacks?.onLeaveApproach ?? null;
@@ -307,7 +310,7 @@ export class GameSimulation {
       role: 'player',
       followGap: 20,
       overtakeBias: 1,
-      colorKey: 'player',
+      colorKey: this.playerColorKey,
       routeIdx: 0,
       laneOffset: -11,
       targetLaneOffset: -11,
