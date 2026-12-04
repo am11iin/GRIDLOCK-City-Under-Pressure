@@ -36,7 +36,7 @@ export function PauseModal({
             Mission {mission.code} — {mission.title}
           </div>
           <h2 className="mt-1 font-mono text-2xl font-black tracking-wider text-[var(--text-main)]">
-            {tab === 'menu' ? 'PAUSED' : 'OPTIONS'}
+            {tab === 'menu' ? 'PAUSE' : 'OPTIONS'}
           </h2>
         </div>
 
@@ -51,7 +51,7 @@ export function PauseModal({
                 color: 'var(--btn-text)',
               }}
             >
-              ▶ RESUME
+              ▶ REPRENDRE
             </button>
 
             <button
@@ -71,21 +71,20 @@ export function PauseModal({
               onClick={onExit}
               className="w-full cursor-pointer rounded-xl border border-rose-500/40 bg-rose-500/10 py-3 font-mono text-sm font-bold tracking-wider text-rose-300 transition hover:bg-rose-500/20"
             >
-              ✕ EXIT
+              ✕ QUITTER
             </button>
           </div>
         ) : (
           <div className="mt-6 space-y-4">
-            {/* Media Control inside Options */}
             <div className="rounded-xl border border-white/10 bg-black/30 p-4">
               <div className="mb-3 font-mono text-[10px] font-bold tracking-widest uppercase text-[var(--accent-primary)]">
-                🔊 Media Controls
+                🔊 Contrôles Audio
               </div>
 
               <div className="flex items-center justify-between text-xs font-bold text-[var(--text-main)]">
-                <span>Master Volume</span>
+                <span>Volume principal</span>
                 <span className="font-mono text-[var(--accent-warn)]">
-                  {muted ? 'MUTED' : `${Math.round(volume * 100)}%`}
+                  {muted ? 'MUET' : `${Math.round(volume * 100)}%`}
                 </span>
               </div>
 
@@ -96,7 +95,7 @@ export function PauseModal({
                 step={5}
                 value={Math.round(volume * 100)}
                 onChange={(e) => onChangeVolume(Number(e.target.value) / 100)}
-                aria-label="Master Volume"
+                aria-label="Volume principal"
                 className="mt-2 w-full cursor-pointer accent-[var(--accent-primary)]"
               />
 
@@ -110,7 +109,7 @@ export function PauseModal({
                   backgroundColor: muted ? 'rgba(244,63,94,0.12)' : 'rgba(74,222,128,0.12)',
                 }}
               >
-                {muted ? '🔇 AUDIO MUTED — CLICK TO UNMUTE' : '🔊 AUDIO ENABLED — CLICK TO MUTE'}
+                {muted ? '🔇 SON COUPÉ — CLIQUER POUR ACTIVER' : '🔊 SON ACTIVÉ — CLIQUER POUR COUPER'}
               </button>
             </div>
 
@@ -123,7 +122,7 @@ export function PauseModal({
                 color: 'var(--text-main)',
               }}
             >
-              ← BACK
+              ← RETOUR
             </button>
           </div>
         )}

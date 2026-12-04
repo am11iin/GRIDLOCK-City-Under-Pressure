@@ -111,7 +111,7 @@ const AI_PROFILE_SPECS: readonly AiProfileSpec[] = [
   {
     id: 'rival-nash',
     profile: 'best_responder',
-    label: 'Nash Best-Responder',
+    label: 'Réponse Optimale',
     colorKey: 'amber',
     startY: 40,
     laneOffset: 11,
@@ -122,7 +122,7 @@ const AI_PROFILE_SPECS: readonly AiProfileSpec[] = [
   {
     id: 'rival-exploiter',
     profile: 'exploiter',
-    label: 'Adaptive Predictor',
+    label: 'Chasseur Adaptatif',
     colorKey: 'red',
     startY: 54,
     laneOffset: -11,
@@ -133,7 +133,7 @@ const AI_PROFILE_SPECS: readonly AiProfileSpec[] = [
   {
     id: 'rival-mixed',
     profile: 'mixed_randomizer',
-    label: 'Mixed Strategist',
+    label: 'Stratège Mixte',
     colorKey: 'violet',
     startY: 68,
     laneOffset: 10,
@@ -144,7 +144,7 @@ const AI_PROFILE_SPECS: readonly AiProfileSpec[] = [
   {
     id: 'rival-greedy',
     profile: 'express_charger',
-    label: 'Selfish Charger',
+    label: 'Fonceur Égoïste',
     colorKey: 'white',
     startY: 82,
     laneOffset: -10,
@@ -155,7 +155,7 @@ const AI_PROFILE_SPECS: readonly AiProfileSpec[] = [
   {
     id: 'rival-pareto',
     profile: 'pareto_navigator',
-    label: 'Pareto Navigator',
+    label: 'Navigateur Pareto',
     colorKey: 'emerald',
     startY: 96,
     laneOffset: 12,
@@ -272,7 +272,7 @@ export class GameSimulation {
 
     this.initWeather(viewportW, viewportH);
     this.spawnGrid();
-    this.showBanner(`GO! ${cfg.conceptTag.toUpperCase()} — RACE THE PACK!`, 2.6);
+    this.showBanner(`GO ! ${cfg.conceptTag.toUpperCase()} — DOUBLEZ LE PELOTON !`, 2.4);
   }
 
   private initWeather(w: number, h: number): void {
@@ -1038,7 +1038,7 @@ export class GameSimulation {
           this.penaltyFlashTimer = 1.25;
           this.collisionCooldown = 0.45;
           soundEngine.playCrash();
-          this.showBanner('+0.5s HIT PENALTY!', 1.2);
+          this.showBanner('+0.5s CHOC !', 1.1);
           for (let k = 0; k < 10; k++) {
             const a = (k / 10) * Math.PI * 2;
             const spd = 45 + Math.random() * 55;
@@ -1105,14 +1105,14 @@ export class GameSimulation {
         return pureNash.pureNashCells.some((cell) => cell.row === c && cell.col === aiC);
       }).length;
       theoryScore = Math.round((nashSplits / 3) * 58 + (rankPosition <= 2 ? 42 : 20));
-      experiencedNote = `You hit ${nashSplits}/3 Pure Nash Equilibrium splits (${avgPlayerCost.toFixed(1)} min avg commute) across ${totalRacers} racers.`;
+      experiencedNote = `${nashSplits}/3 bifurcations à l'équilibre de Nash (${avgPlayerCost.toFixed(1)} min en moyenne).`;
     } else if (this.missionId === 2) {
       const counts = [0, 0];
       for (const c of this.splitChoices) counts[c] = (counts[c] ?? 0) + 1;
       const varied = counts[0]! > 0 && counts[1]! > 0;
       const pFreq = Math.round((counts[0]! / Math.max(1, this.splitChoices.length)) * 100);
       theoryScore = Math.round((varied ? 55 : 22) + (rankPosition <= 2 ? 45 : 22));
-      experiencedNote = `Your split mix was ${pFreq}% Fast / ${100 - pFreq}% Side (Eq target p* = 40%). ${varied ? 'Mixing kept the Adaptive Predictor guessing!' : 'Repeating one route let adaptive rivals block your lane!'}`;
+      experiencedNote = `Répartition : ${pFreq}% Rapide / ${100 - pFreq}% Latérale (cible p* = 40%). ${varied ? 'Votre variété a gêné l’IA !' : 'Toujours la même voie = blocage facile !'}`;
     } else if (this.missionId === 3) {
       const hitDominatedR3 = this.splitChoices.filter((c) => c === 2).length;
       const hitMidtownR2 = this.splitChoices.filter((c) => c === 1).length;
@@ -1121,7 +1121,7 @@ export class GameSimulation {
         35,
         100
       );
-      experiencedNote = `You took R2 Midtown ${hitMidtownR2}x and touched strictly dominated R3 Old Tunnel ${hitDominatedR3}x.`;
+      experiencedNote = `Midtown Ave (R2) prise ${hitMidtownR2}× • Tunnel piégé (R3) pris ${hitDominatedR3}×.`;
     } else {
       const balancedRuns = this.splitChoices.filter((c) => c === 1).length;
       theoryScore = clamp(
@@ -1129,7 +1129,7 @@ export class GameSimulation {
         35,
         100
       );
-      experiencedNote = `You chose Balanced Ring (B) on ${balancedRuns}/3 splits, escaping the Selfish Chargers' E-E-E Nash jam!`;
+      experiencedNote = `Rocade Équilibrée (B) choisie ${balancedRuns}/3 fois pour éviter le bouchon égoïste.`;
     }
 
     const targetTimeSec = MISSIONS[this.missionId].targetTimeSec;
@@ -1149,13 +1149,13 @@ export class GameSimulation {
 
     const ordinal =
       rankPosition === 1
-        ? '🏆 1st'
+        ? '🏆 1er'
         : rankPosition === 2
-          ? '🥈 2nd'
+          ? '🥈 2e'
           : rankPosition === 3
-            ? '🥉 3rd'
-            : `${rankPosition}th`;
-    const statsLine = `${ordinal}/${totalRacers} • Time: ${playerTimeSec.toFixed(2)}s / ${targetTimeSec}s • Hits: ${this.collisions} (+${this.penaltySec.toFixed(1)}s)`;
+            ? '🥉 3e'
+            : `${rankPosition}e`;
+    const statsLine = `${ordinal}/${totalRacers} • Chrono : ${playerTimeSec.toFixed(2)}s / ${targetTimeSec}s • Chocs : ${this.collisions} (+${this.penaltySec.toFixed(1)}s)`;
 
     return {
       missionId: this.missionId,

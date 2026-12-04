@@ -26,18 +26,11 @@ export function ParetoExplanation({ report, onConceptTested }: ParetoExplanation
   return (
     <div className="space-y-3">
       <div className="rounded-xl border border-white/10 bg-white/5 p-3.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <div className="font-mono text-[10px] font-bold tracking-widest uppercase text-[var(--accent-primary)]">
-              📐 Pareto Optimality vs. Nash Trap (3-Driver City Model)
-            </div>
-            <div className="mt-0.5 text-[11px] text-[var(--text-muted)]">
-              Click any outcome on the chart or list to compare <strong>individual stability</strong> (Nash) with <strong>collective efficiency</strong> (Pareto).
-            </div>
-          </div>
+        <div className="font-mono text-[10px] font-bold tracking-widest uppercase text-[var(--accent-primary)]">
+          📐 Frontière de Pareto vs Piège de Nash
         </div>
 
-        <div className="mt-3 grid gap-3 sm:grid-cols-[auto_1fr] items-center">
+        <div className="mt-2.5 grid gap-3 sm:grid-cols-[auto_1fr] items-center">
           <ParetoFrontierChart
             configs={report.configs}
             selectedId={selected.id}
@@ -71,13 +64,11 @@ export function ParetoExplanation({ report, onConceptTested }: ParetoExplanation
                     <span className="text-[var(--text-muted)]">{cfg.totalCost}m</span>
                   </div>
                   <div className="mt-0.5 text-[9px]">
-                    {cfg.isNash && (
-                      <span className="mr-1 font-black text-amber-300">▲ Nash</span>
-                    )}
+                    {cfg.isNash && <span className="mr-1 font-black text-amber-300">▲ Nash</span>}
                     {cfg.isParetoOptimal ? (
                       <span className="font-black text-emerald-300">● Pareto</span>
                     ) : (
-                      <span className="text-slate-400">Dominated</span>
+                      <span className="text-slate-400">Dominé</span>
                     )}
                   </div>
                 </button>
@@ -87,7 +78,6 @@ export function ParetoExplanation({ report, onConceptTested }: ParetoExplanation
         </div>
       </div>
 
-      {/* Selected Outcome Inspector */}
       <div
         className="rounded-xl border p-3.5 space-y-2"
         style={{
@@ -99,13 +89,11 @@ export function ParetoExplanation({ report, onConceptTested }: ParetoExplanation
       >
         <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-xs">
           <span className="font-black text-[var(--text-main)]">
-            Configuration {selected.label} — City Total: {selected.totalCost} min
+            {selected.label} — Total ville : {selected.totalCost} min
           </span>
           <div className="flex gap-1.5 text-[10px] font-black">
             {selected.isNash && (
-              <span className="rounded bg-amber-500/20 px-2 py-0.5 text-amber-300">
-                NASH EQUILIBRIUM
-              </span>
+              <span className="rounded bg-amber-500/20 px-2 py-0.5 text-amber-300">NASH</span>
             )}
             <span
               className="rounded px-2 py-0.5"
@@ -116,15 +104,15 @@ export function ParetoExplanation({ report, onConceptTested }: ParetoExplanation
                 color: selected.isParetoOptimal ? 'var(--accent-ok)' : 'var(--accent-danger)',
               }}
             >
-              {selected.isParetoOptimal ? '✓ PARETO OPTIMAL' : '✕ PARETO DOMINATED'}
+              {selected.isParetoOptimal ? '✓ PARETO OPTIMAL' : '✕ PARETO DOMINÉ'}
             </span>
           </div>
         </div>
 
         <div className="grid grid-cols-3 gap-1.5 font-mono text-[10px]">
-          {(['D1 (You)', 'D2 (Shuttle)', 'D3 (Cargo)'] as const).map((name, idx) => (
+          {(['P1 (Vous)', 'P2 (Navette)', 'P3 (Cargo)'] as const).map((name, idx) => (
             <div key={name} className="rounded-lg border border-white/10 bg-black/30 px-2 py-1.5">
-              <div className="text-[var(--text-muted)]">{name}: {selected.choices[idx]}</div>
+              <div className="text-[var(--text-muted)]">{name} : {selected.choices[idx]}</div>
               <div className="font-black text-[var(--text-main)]">
                 {selected.costs[idx]}m (u={selected.utilities[idx]})
               </div>
@@ -134,15 +122,15 @@ export function ParetoExplanation({ report, onConceptTested }: ParetoExplanation
 
         <p className="text-[11px] leading-relaxed text-[var(--text-main)]">
           {selected.id === 'EEE'
-            ? 'Nash Trap! In E-E-E (42m total), switching alone to B raises your time from 13m to 14m (8 + 3×2), so no individual wants to switch alone — yet B-B-B (27m) makes ALL three drivers 5 minutes faster simultaneously.'
+            ? 'Piège de Nash : personne n’a intérêt à quitter E tout seul (13m → 14m), mais passer ensemble à B-B-B (27m) fait gagner 5 min à chacun.'
             : selected.isParetoOptimal
-              ? `On the Pareto Frontier: no configuration makes any driver faster without slowing down at least one other driver. ${selected.id === 'BBB' ? 'B-B-B achieves the lowest total city commute (27m)!' : ''}`
-              : `Pareto-dominated by: ${selected.dominatedByLabels.join(', ')}. Switching together improves at least one driver without hurting anyone else.`}
+              ? `Sur la frontière de Pareto : impossible d'accélérer un pilote sans ralentir un autre.${selected.id === 'BBB' ? ' B-B-B est le meilleur total ville (27m) !' : ''}`
+              : `Dominé au sens de Pareto par : ${selected.dominatedByLabels.join(', ')}.`}
         </p>
 
         <div className="rounded-lg border border-white/10 bg-black/30 px-3 py-2 font-mono text-[10px] text-[var(--text-muted)]">
-          Your Race Splits: <strong className="text-[var(--accent-ok)]">Balanced Ring (B) {report.playerBalancedCount}×</strong> •{' '}
-          <strong className="text-amber-300">Expressway (E) {report.playerExpressCount}×</strong>
+          Vos choix : <strong className="text-[var(--accent-ok)]">Rocade (B) {report.playerBalancedCount}×</strong> •{' '}
+          <strong className="text-amber-300">Autoroute (E) {report.playerExpressCount}×</strong>
         </div>
       </div>
     </div>

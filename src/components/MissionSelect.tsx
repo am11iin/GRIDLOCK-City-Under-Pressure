@@ -23,18 +23,18 @@ export function MissionSelect({
   const completedCount = MISSION_IDS.filter((id) => save.missions[id].completed).length;
 
   return (
-    <div className="fixed inset-0 z-20 flex flex-col items-center justify-center overflow-y-auto bg-black/55 p-5 backdrop-blur-xs">
+    <div className="fixed inset-0 z-20 flex items-start justify-center overflow-y-auto bg-black/55 px-5 py-6 backdrop-blur-xs sm:items-center">
       <div className="w-full max-w-4xl">
-        <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2
               className="font-mono text-2xl font-black tracking-wider"
               style={{ color: 'var(--accent-primary)' }}
             >
-              SELECT MISSION
+              CHOISIR UNE MISSION
             </h2>
             <p className="text-xs text-[var(--text-muted)]">
-              Progress: {completedCount}/4 missions mastered • Total Score: {save.totalScore}
+              Progression : {completedCount}/4 missions • Score total : {save.totalScore}
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -48,7 +48,7 @@ export function MissionSelect({
                 color: 'var(--accent-warn)',
               }}
             >
-              📊 FINAL ASSESSMENT
+              📊 BILAN FINAL
             </button>
             <button
               type="button"
@@ -60,7 +60,7 @@ export function MissionSelect({
                 color: 'var(--text-main)',
               }}
             >
-              ← BACK
+              ← RETOUR
             </button>
           </div>
         </div>
@@ -134,10 +134,10 @@ export function MissionSelect({
                   </span>
                   <span className="font-mono text-xs font-bold text-[var(--text-main)]">
                     {prog.completed
-                      ? `Mastery ${prog.masteryMetric}%`
+                      ? `Maîtrise ${prog.masteryMetric}%`
                       : unlocked
-                        ? 'Drive →'
-                        : '🔒 Locked'}
+                        ? 'Rouler →'
+                        : '🔒 Verrouillée'}
                   </span>
                 </div>
               </button>

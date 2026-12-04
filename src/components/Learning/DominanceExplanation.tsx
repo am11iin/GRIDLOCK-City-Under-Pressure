@@ -23,7 +23,6 @@ export function DominanceExplanation({ report, onConceptTested }: DominanceExpla
   const activeRows = currentStep ? currentStep.remainingRows : [0, 1, 2];
   const activeCols = currentStep ? currentStep.remainingCols : [0, 1, 2];
 
-  // Columns/rows that were active right BEFORE currentStep fired, so we can highlight the term-by-term comparison
   const prevStep = stepIdx > 1 ? report.eliminationSteps[stepIdx - 2] ?? null : null;
   const comparedRows = prevStep ? prevStep.remainingRows : [0, 1, 2];
   const comparedCols = prevStep ? prevStep.remainingCols : [0, 1, 2];
@@ -32,21 +31,15 @@ export function DominanceExplanation({ report, onConceptTested }: DominanceExpla
     <div className="space-y-3">
       <div className="rounded-xl border border-white/10 bg-white/5 p-3.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <div className="font-mono text-[10px] font-bold tracking-widest uppercase text-[var(--accent-primary)]">
-              📐 Step-by-Step IESDS — Strict Dominance Explorer
-            </div>
-            <div className="mt-0.5 text-[11px] text-[var(--text-muted)]">
-              A strategy is strictly dominated only if another beats it against <strong>every</strong> remaining opponent choice — never by average!
-            </div>
+          <div className="font-mono text-[10px] font-bold tracking-widest uppercase text-[var(--accent-primary)]">
+            📐 Élimination Itérée (IESDS)
           </div>
           <span className="rounded-md bg-emerald-500/20 px-2 py-0.5 font-mono text-[10px] font-black text-emerald-300">
-            Step {stepIdx}/{maxStep}
+            Étape {stepIdx}/{maxStep}
           </span>
         </div>
 
-        {/* Step Controls */}
-        <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+        <div className="mt-2 flex flex-wrap items-center gap-1.5">
           <button
             type="button"
             onClick={() => selectStep(0)}
@@ -57,7 +50,7 @@ export function DominanceExplanation({ report, onConceptTested }: DominanceExpla
               color: stepIdx === 0 ? 'var(--text-main)' : 'var(--text-muted)',
             }}
           >
-            Start (3×3)
+            Départ (3×3)
           </button>
           {report.eliminationSteps.map((s) => (
             <button
@@ -71,22 +64,19 @@ export function DominanceExplanation({ report, onConceptTested }: DominanceExpla
                 color: stepIdx === s.round ? 'var(--text-main)' : 'var(--text-muted)',
               }}
             >
-              R{s.round}: Drop {s.eliminatedLabel.split(':')[0]}
+              É{s.round} : −{s.eliminatedLabel.split(':')[0]?.trim()}
             </button>
           ))}
         </div>
 
-        {/* 3x3 Payoff Matrix with Iterative Eliminations */}
-        <div className="mt-3 grid grid-cols-4 gap-1 font-mono text-[10px]">
+        <div className="mt-2.5 grid grid-cols-4 gap-1 font-mono text-[10px]">
           <div className="rounded bg-black/25 p-1.5 text-center text-[var(--text-muted)]">
-            You \ Wave
+            Vous \ Trafic
           </div>
           {report.colLabels.map((colLabel, c) => {
             const eliminated = !activeCols.includes(c);
-            const justEliminated =
-              currentStep?.side === 'ai' && currentStep.eliminatedIndex === c;
-            const dominatesNow =
-              currentStep?.side === 'ai' && currentStep.dominatedByIndex === c;
+            const justEliminated = currentStep?.side === 'ai' && currentStep.eliminatedIndex === c;
+            const dominatesNow = currentStep?.side === 'ai' && currentStep.dominatedByIndex === c;
             return (
               <div
                 key={colLabel}
@@ -108,10 +98,8 @@ export function DominanceExplanation({ report, onConceptTested }: DominanceExpla
 
           {[0, 1, 2].map((r) => {
             const rowEliminated = !activeRows.includes(r);
-            const justEliminatedRow =
-              currentStep?.side === 'player' && currentStep.eliminatedIndex === r;
-            const dominatesRow =
-              currentStep?.side === 'player' && currentStep.dominatedByIndex === r;
+            const justEliminatedRow = currentStep?.side === 'player' && currentStep.eliminatedIndex === r;
+            const dominatesRow = currentStep?.side === 'player' && currentStep.dominatedByIndex === r;
             return (
               <Fragment key={r}>
                 <div
@@ -158,7 +146,7 @@ export function DominanceExplanation({ report, onConceptTested }: DominanceExpla
                       </div>
                       {isSurvivor && (
                         <div className="text-[8px] font-black text-[var(--accent-ok)]">
-                          ✓ SURVIVOR
+                          ✓ SURVIVANT
                         </div>
                       )}
                     </div>
@@ -170,21 +158,17 @@ export function DominanceExplanation({ report, onConceptTested }: DominanceExpla
         </div>
       </div>
 
-      {/* Round Explanation + Term-by-Term Comparison */}
       <div className="rounded-xl border border-emerald-400/30 bg-emerald-500/8 p-3.5 space-y-2">
         {currentStep ? (
           <>
             <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-xs">
               <span className="font-black text-rose-300">
-                Round {currentStep.round}: Eliminate {currentStep.eliminatedLabel}
+                Étape {currentStep.round} : Éliminer {currentStep.eliminatedLabel}
               </span>
               <span className="font-bold text-emerald-300">
-                Dominated by {currentStep.dominatedByLabel}
+                Battue par {currentStep.dominatedByLabel}
               </span>
             </div>
-            <p className="text-[11px] leading-relaxed text-[var(--text-main)]">
-              {currentStep.validation.reason}
-            </p>
             <div className="flex flex-wrap gap-1.5 font-mono text-[10px]">
               {currentStep.side === 'player'
                 ? comparedCols.map((c) => {
@@ -195,7 +179,7 @@ export function DominanceExplanation({ report, onConceptTested }: DominanceExpla
                         key={`cmp-c-${c}`}
                         className="rounded border border-white/10 bg-black/35 px-2 py-1 text-[var(--text-main)]"
                       >
-                        vs {report.colLabels[c]?.split(':')[0]}:{' '}
+                        vs {report.colLabels[c]?.split(':')[0]} :{' '}
                         <strong className="text-emerald-300">{uBetter}</strong> &gt;{' '}
                         <span className="text-rose-300">{uWorse}</span>
                       </span>
@@ -209,7 +193,7 @@ export function DominanceExplanation({ report, onConceptTested }: DominanceExpla
                         key={`cmp-r-${r}`}
                         className="rounded border border-white/10 bg-black/35 px-2 py-1 text-[var(--text-main)]"
                       >
-                        vs {report.rowLabels[r]?.split(':')[0]}:{' '}
+                        vs {report.rowLabels[r]?.split(':')[0]} :{' '}
                         <strong className="text-emerald-300">{uBetter}</strong> &gt;{' '}
                         <span className="text-rose-300">{uWorse}</span>
                       </span>
@@ -218,13 +202,14 @@ export function DominanceExplanation({ report, onConceptTested }: DominanceExpla
             </div>
           </>
         ) : (
-          <div className="text-[11px] leading-relaxed text-[var(--text-main)]">
-            Start with all 3 player routes and all 3 AI waves. Click <strong>R1–R4</strong> above to eliminate strictly dominated choices one round at a time.
+          <div className="text-[11px] text-[var(--text-main)]">
+            Cliquez sur <strong>É1–É4</strong> pour éliminer chaque option strictement battue dans tous les scénarios.
           </div>
         )}
 
         <div className="rounded-lg border border-white/10 bg-black/30 px-3 py-2 font-mono text-[10px] text-[var(--text-muted)]">
-          Your Race Choices: Hit survivor <strong className="text-[var(--accent-ok)]">R2 Midtown {report.playerHitSurvivorCount}×</strong> • Hit dominated <strong className="text-rose-300">R3 Old Tunnel {report.playerHitDominatedCount}×</strong>.
+          Vos choix : <strong className="text-[var(--accent-ok)]">R2 Midtown {report.playerHitSurvivorCount}×</strong> •{' '}
+          <strong className="text-rose-300">R3 Tunnel {report.playerHitDominatedCount}×</strong>.
         </div>
       </div>
     </div>

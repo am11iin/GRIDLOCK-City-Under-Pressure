@@ -27,7 +27,7 @@ export function TitleScreen({
             color: 'var(--accent-primary)',
           }}
         >
-          ☀ SUMMER GRAND PRIX
+          ☀ GRAND PRIX D&apos;ÉTÉ
         </div>
 
         <button
@@ -40,7 +40,7 @@ export function TitleScreen({
             color: 'var(--text-main)',
           }}
         >
-          {save.muted ? '🔇 Muted' : '🔊 Synth Audio'}
+          {save.muted ? '🔇 Muet' : '🔊 Audio Synthé'}
         </button>
       </div>
 
@@ -53,7 +53,7 @@ export function TitleScreen({
         }}
       >
         <div className="mb-2 rounded-full border border-white/15 bg-white/5 px-3 py-0.5 font-mono text-[10px] font-bold tracking-[0.22em] uppercase text-[var(--accent-secondary)]">
-          Indie 2D Traffic &amp; Strategy Racing
+          Course Arcade &amp; Stratégie Urbaine
         </div>
 
         <h1
@@ -66,11 +66,11 @@ export function TitleScreen({
           GRIDLOCK
         </h1>
         <p className="mt-1 font-mono text-xs font-bold tracking-[0.35em] uppercase text-[var(--accent-secondary)]">
-          City Under Pressure
+          Ville Sous Pression
         </p>
 
         <p className="mt-4 max-w-sm text-sm leading-relaxed text-[var(--text-muted)]">
-          Outdrive strategic AI rivals across Summer multi-split highways. Pick faster branches, weave traffic, and beat the city gridlock.
+          Foncez sur l&apos;autoroute 3D face à 5 pilotes IA, esquivez les bouchons aux bifurcations et franchissez la ligne d&apos;arrivée en tête.
         </p>
 
         <div className="mt-6 flex w-full flex-col gap-2.5 sm:flex-row">
@@ -83,7 +83,7 @@ export function TitleScreen({
               color: 'var(--btn-text)',
             }}
           >
-            {completedCount > 0 ? `▶ CONTINUE (M0${save.unlockedMission})` : '▶ PLAY NOW'}
+            {completedCount > 0 ? `▶ CONTINUER (M0${save.unlockedMission})` : '▶ JOUER'}
           </button>
           <button
             type="button"
@@ -99,7 +99,6 @@ export function TitleScreen({
         </div>
       </div>
 
-      {/* Bottom spacer for balanced vertical framing */}
       <div className="h-4" />
     </div>
   );

@@ -50,8 +50,8 @@ export function analyzePureNashProfile2x2(
   col: number,
   rowLabels: readonly string[],
   colLabels: readonly string[],
-  playerName = 'You (Player)',
-  opponentName = 'AI Traffic Pack'
+  playerName = 'Vous (Pilote 1)',
+  opponentName = 'Peloton IA (Pilote 2)'
 ): PureNashProfileAnalysis {
   const safeRow = row === 1 ? 1 : 0;
   const safeCol = col === 1 ? 1 : 0;
@@ -91,8 +91,8 @@ export function analyzePureNashProfile2x2(
     improvesPayoff: playerImproves,
     resultingCell: { row: altRow, col: safeCol },
     summary: playerImproves
-      ? `If only you switch from ${pFrom} to ${pTo} while the AI stays on ${oFrom}, your commute drops from ${payoff.cost1} min to ${altPlayerPayoff.cost1} min (payoff improves by +${playerUtilityDelta}).`
-      : `If only you switch from ${pFrom} to ${pTo} while the AI stays on ${oFrom}, your commute worsens from ${payoff.cost1} min to ${altPlayerPayoff.cost1} min (payoff changes by ${playerUtilityDelta}).`,
+      ? `Si vous changez seul vers ${pTo} (IA reste sur ${oFrom}) : trajet de ${payoff.cost1} min à ${altPlayerPayoff.cost1} min (+${playerUtilityDelta}).`
+      : `Si vous changez seul vers ${pTo} (IA reste sur ${oFrom}) : trajet rallongé de ${payoff.cost1} min à ${altPlayerPayoff.cost1} min (${playerUtilityDelta}).`,
   };
 
   const opponentDeviation: UnilateralDeviationCheck = {
@@ -111,8 +111,8 @@ export function analyzePureNashProfile2x2(
     improvesPayoff: oppImproves,
     resultingCell: { row: safeRow, col: altCol },
     summary: oppImproves
-      ? `If only the AI switches from ${oFrom} to ${oTo} while you stay on ${pFrom}, the AI's commute drops from ${payoff.cost2} min to ${altOpponentPayoff.cost2} min (payoff improves by +${oppUtilityDelta}).`
-      : `If only the AI switches from ${oFrom} to ${oTo} while you stay on ${pFrom}, the AI's commute worsens from ${payoff.cost2} min to ${altOpponentPayoff.cost2} min (payoff changes by ${oppUtilityDelta}).`,
+      ? `Si l'IA change seule vers ${oTo} (vous restez sur ${pFrom}) : l'IA passe de ${payoff.cost2} min à ${altOpponentPayoff.cost2} min (+${oppUtilityDelta}).`
+      : `Si l'IA change seule vers ${oTo} (vous restez sur ${pFrom}) : l'IA passe de ${payoff.cost2} min à ${altOpponentPayoff.cost2} min (${oppUtilityDelta}).`,
   };
 
   const isPlayerBestResponse = matrixAnalysis.bestResponses1[safeCol]!.includes(safeRow);
@@ -124,13 +124,13 @@ export function analyzePureNashProfile2x2(
   const isPureNash = isPureNashFromEngine && !playerImproves && !oppImproves;
 
   const stabilityVerdict = isPureNash
-    ? `Pure Nash Equilibrium: (${pFrom}, ${oFrom}) is stable because both choices are mutual best responses — neither you nor the AI can cut commute time by switching alone.`
-    : `Not a Nash Equilibrium: (${pFrom}, ${oFrom}) is unstable because ${
+    ? `Équilibre de Nash Pur : ni vous ni l'IA ne gagnez à changer de voie tout seul.`
+    : `Instable (pas un équilibre) : ${
         playerImproves && oppImproves
-          ? 'both drivers have an incentive to switch lanes individually.'
+          ? 'les deux pilotes peuvent gagner en changeant de voie seuls.'
           : playerImproves
-            ? 'you can improve your payoff by switching alone.'
-            : 'the AI can improve its payoff by switching alone.'
+            ? 'vous pouvez améliorer votre temps en changeant de voie seul.'
+            : "l'IA peut améliorer son temps en changeant de voie seule."
       }`;
 
   return {
@@ -159,8 +159,8 @@ export class LearningAnalyzer {
   ): PureNashMissionReport {
     const cfg = MISSIONS[1];
     const matrixAnalysis = analyzePureNash2x2(MISSION_1_MATRIX);
-    const playerName = 'You (Driver 1)';
-    const opponentName = 'AI Traffic Pack (Driver 2)';
+    const playerName = 'Vous (Pilote 1)';
+    const opponentName = 'Peloton IA (Pilote 2)';
 
     const allPureNashProfiles = matrixAnalysis.pureNashCells.map((cell) =>
       analyzePureNashProfile2x2(
@@ -210,11 +210,11 @@ export class LearningAnalyzer {
 
     const noteOnWinningVsEquilibrium = summary.playerWon
       ? equilibriaHitCount === splitAnalyses.length && splitAnalyses.length > 0
-        ? 'You finished 1st AND every split landed in a Pure Nash Equilibrium — not just because you crossed the finish line first, but because neither you nor the AI could gain by switching lanes alone.'
-        : 'Finishing 1st on the race clock does not automatically mean every split was a Nash Equilibrium. Only profiles where neither driver can benefit from a unilateral switch are Nash Equilibria.'
+        ? '1er au chrono et équilibre atteint : aucun pilote ne pouvait améliorer son sort en changeant seul.'
+        : 'Gagner la course ne suffit pas à définir un équilibre de Nash : seule l’absence de gain à changer seul compte.'
       : equilibriaHitCount > 0
-        ? 'Even if a rival beat you to the finish line (for example at (Riverside, Expressway) where AI gets -7 vs your -10), that split is still a genuine Pure Nash Equilibrium: switching alone to Expressway would trap you at -14!'
-        : 'You ran into congested splits where both drivers had an incentive to deviate alone — finding the opposite clear lane creates stability.';
+        ? 'Même sans finir 1er (ex. Rive Sud vs Autoroute : -10 vs -7), cette situation reste un équilibre de Nash pur car changer seul vous ralentirait (-14) !'
+        : 'Vous avez croisé le trafic principal : prendre la voie libre opposée crée la stabilité.';
 
     return {
       concept: 'pure_nash',
@@ -279,8 +279,8 @@ export class LearningAnalyzer {
     return {
       concept: 'mixed_nash',
       missionId: 2,
-      playerName: 'You (Driver 1)',
-      opponentName: 'Adaptive & Patrol Rivals (Driver 2)',
+      playerName: 'Vous (Pilote 1)',
+      opponentName: 'Rivaux Adaptatifs (Pilote 2)',
       rowLabels: cfg.routeLabels,
       colLabels: cfg.aiLabels,
       matrix: MISSION_2_MATRIX,
@@ -293,8 +293,8 @@ export class LearningAnalyzer {
       sampleTooSmallForMixedProof,
       splitRecords: resolvedRecords,
       indifferenceNote: sampleTooSmallForMixedProof
-        ? `One race only has ${sampleSize} splits — never treat a tiny sample (or a single choice) as proof of a mixed strategy! Still, varying your lanes prevented adaptive rivals from locking onto a predictable pattern.`
-        : `Across ${sampleSize} decisions, your empirical Fast Lane rate (${Math.round(observedPlayerFreqA * 100)}%) can be compared against the equilibrium target p* = ${Math.round(solution.playerProbA * 100)}%.`,
+        ? `Une course de ${sampleSize} bifurcations est trop courte pour prouver une stratégie mixte, mais varier vos choix empêche déjà l'IA de vous bloquer.`
+        : `Sur ${sampleSize} choix, votre fréquence (${Math.round(observedPlayerFreqA * 100)}%) se rapproche de la cible théorique p* = ${Math.round(solution.playerProbA * 100)}%.`,
     };
   }
 
@@ -376,8 +376,8 @@ export class LearningAnalyzer {
     return {
       concept: 'strict_dominance',
       missionId: 3,
-      playerName: 'You (Driver 1)',
-      opponentName: 'City Traffic Waves',
+      playerName: 'Vous (Pilote 1)',
+      opponentName: 'Vagues de Trafic',
       rowLabels: cfg.routeLabels,
       colLabels: cfg.aiLabels,
       matrix: MISSION_3_MATRIX,
@@ -429,7 +429,7 @@ export class LearningAnalyzer {
     return {
       concept: 'pareto_optimality',
       missionId: 4,
-      playerName: 'You (Driver 1)',
+      playerName: 'Vous (Pilote 1)',
       routeLabels: cfg.routeLabels,
       configs,
       nashTrapConfig: configs.find((c) => c.isNash && !c.isParetoOptimal) ?? null,

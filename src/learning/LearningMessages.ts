@@ -10,12 +10,11 @@ import type {
 } from './types';
 
 function shortRouteName(label: string): string {
-  return label.replace(/^Route\s+/i, '');
+  return label.replace(/^Route\s+[AB]\s*:\s*/i, '').replace(/^R\d\s*:\s*/i, '');
 }
 
 /**
- * Generates concise, beginner-friendly educational messages strictly from actual
- * game theory calculations and observed race choices.
+ * Generates concise, beginner-friendly French cues directly from real calculations.
  */
 export class LearningMessages {
   public buildSituationHint(
@@ -25,7 +24,7 @@ export class LearningMessages {
   ): StrategicSituation {
     const cfg = MISSIONS[missionId];
     const concept = getConceptForMission(missionId);
-    const currentLabel = cfg.routeLabels[currentPlayerChoice] ?? `Route ${currentPlayerChoice + 1}`;
+    const currentLabel = cfg.routeLabels[currentPlayerChoice] ?? `Voie ${currentPlayerChoice + 1}`;
 
     if (missionId === 1) {
       return {
@@ -33,12 +32,12 @@ export class LearningMessages {
         concept,
         splitIdx,
         totalSplits: 3,
-        playerName: 'You (Driver 1)',
-        opponentName: 'AI Traffic Pack (Driver 2)',
+        playerName: 'Vous',
+        opponentName: 'Peloton IA',
         playerStrategies: cfg.routeLabels,
         opponentStrategies: cfg.aiLabels,
         currentPlayerChoice,
-        promptHint: `Split ${splitIdx + 1}/3 ahead — Steer away from the pack! Currently aiming for ${shortRouteName(currentLabel)}.`,
+        promptHint: `Voie visée : ${shortRouteName(currentLabel)} — écartez-vous du peloton !`,
       };
     }
 
@@ -48,12 +47,12 @@ export class LearningMessages {
         concept,
         splitIdx,
         totalSplits: 3,
-        playerName: 'You (Driver 1)',
-        opponentName: 'Adaptive & Patrol Rivals',
+        playerName: 'Vous',
+        opponentName: 'IA Adaptative',
         playerStrategies: cfg.routeLabels,
         opponentStrategies: cfg.aiLabels,
         currentPlayerChoice,
-        promptHint: `Split ${splitIdx + 1}/3 — Stay unpredictable between Fast Lane (A) and Side Ave (B).`,
+        promptHint: `Restez imprévisible : alternez entre Voie Rapide et Latérale.`,
       };
     }
 
@@ -63,12 +62,12 @@ export class LearningMessages {
         concept,
         splitIdx,
         totalSplits: 3,
-        playerName: 'You (Driver 1)',
-        opponentName: 'AI Traffic Wave',
+        playerName: 'Vous',
+        opponentName: 'Trafic',
         playerStrategies: cfg.routeLabels,
         opponentStrategies: cfg.aiLabels,
         currentPlayerChoice,
-        promptHint: `Split ${splitIdx + 1}/3 — Avoid dominated Old Tunnel (R3); check Midtown Ave (R2).`,
+        promptHint: `Évitez le Tunnel (R3) bouché — visez Midtown (R2).`,
       };
     }
 
@@ -77,12 +76,12 @@ export class LearningMessages {
       concept,
       splitIdx,
       totalSplits: 3,
-      playerName: 'You (Driver 1)',
-      opponentName: 'Shuttle & Cargo Drivers',
+      playerName: 'Vous',
+      opponentName: 'Navette & Cargo',
       playerStrategies: cfg.routeLabels,
       opponentStrategies: cfg.aiLabels,
       currentPlayerChoice,
-      promptHint: `Split ${splitIdx + 1}/3 — Expressway (E) tempts everyone; Balanced Ring (B) keeps traffic flowing.`,
+      promptHint: `La Rocade (B) débloque tout le peloton.`,
     };
   }
 
@@ -99,9 +98,9 @@ export class LearningMessages {
         splitIdx: record.splitIdx,
         concept: 'pure_nash',
         tone: 'equilibrium',
-        headline: `Split ${record.splitIdx + 1}: Pure Nash Equilibrium (${pShort} vs ${oShort})`,
-        detail: `Clear separation! You (${analysis.payoff.cost1}m) & AI (${analysis.payoff.cost2}m) hit mutual best responses — switching alone makes either driver slower.`,
-        payoffBadge: `You ${analysis.payoff.utility1} | AI ${analysis.payoff.utility2}`,
+        headline: `✓ Voie libre (${pShort} vs ${oShort}) — Équilibre de Nash`,
+        detail: `Aucun intérêt à changer seul (${analysis.payoff.cost1} min vs ${analysis.payoff.cost2} min pour l'IA).`,
+        payoffBadge: `Vous ${analysis.payoff.utility1} | IA ${analysis.payoff.utility2}`,
       };
     }
 
@@ -110,9 +109,9 @@ export class LearningMessages {
       splitIdx: record.splitIdx,
       concept: 'pure_nash',
       tone: 'warning',
-      headline: `Split ${record.splitIdx + 1}: Congested Overlap — Not a Nash Equilibrium`,
-      detail: `Both chose ${pShort} (${analysis.payoff.cost1}m delay). Switching alone to ${shortRouteName(analysis.playerDeviation.toStrategyLabel)} drops your cost to ${analysis.playerDeviation.toCostMin}m!`,
-      payoffBadge: `You ${analysis.payoff.utility1} | AI ${analysis.payoff.utility2}`,
+      headline: `⚠ Bouchon sur ${pShort} — Pas un équilibre`,
+      detail: `Changer seul vers ${shortRouteName(analysis.playerDeviation.toStrategyLabel)} ferait gagner ${analysis.playerDeviation.utilityDelta} min !`,
+      payoffBadge: `Vous ${analysis.payoff.utility1} | IA ${analysis.payoff.utility2}`,
     };
   }
 
@@ -137,11 +136,11 @@ export class LearningMessages {
 
   public buildPureNashSummaryTakeaway(report: PureNashMissionReport): string {
     if (report.equilibriaHitCount === report.totalSplits && report.totalSplits > 0) {
-      return `Across all ${report.totalSplits} splits, you and the traffic pack landed on a Pure Nash Equilibrium. In each case, neither driver could improve their commute by switching lanes alone.`;
+      return `Vos ${report.totalSplits} bifurcations étaient à l'équilibre de Nash : personne ne pouvait gagner en changeant seul.`;
     }
     if (report.equilibriaHitCount > 0) {
-      return `You reached a Pure Nash Equilibrium on ${report.equilibriaHitCount} of ${report.totalSplits} splits. Compare your equilibrium splits with your congested splits below to see why unilateral switches only pay off outside equilibrium.`;
+      return `${report.equilibriaHitCount}/${report.totalSplits} bifurcations à l'équilibre. Comparez vos voies libres et vos bouchons ci-dessous.`;
     }
-    return `Each split overlapped with the main AI flow, causing avoidable congestion. Test the unilateral switches below to see why opposite lanes ((A, B) and (B, A)) lock in stability.`;
+    return `Vous avez roulé dans le trafic principal : séparez-vous sur (A, B) ou (B, A) pour trouver l'équilibre.`;
   }
 }

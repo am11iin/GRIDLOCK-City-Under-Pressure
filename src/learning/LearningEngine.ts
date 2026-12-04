@@ -76,12 +76,12 @@ export class LearningEngine {
         2,
         record,
         blocked
-          ? `Split ${record.splitIdx + 1}: Predicted by Adaptive Rivals`
-          : `Split ${record.splitIdx + 1}: Unpredictable Lane Mix`,
+          ? `Bifurcation ${record.splitIdx + 1} : Trajectoire anticipée !`
+          : `Bifurcation ${record.splitIdx + 1} : Choix imprévisible`,
         blocked
-          ? `Repeating the same route let adaptive drivers mirror and slow you (${extra.costPlayer}m cost).`
-          : `Mixing branches kept adaptive rivals guessing (${extra.costPlayer}m vs AI ${extra.costAi}m).`,
-        `You -${extra.costPlayer} | AI -${extra.costAi}`,
+          ? `Voie répétée : l'IA adaptative vous a bloqué (${extra.costPlayer} min).`
+          : `Changement réussi : vous gardez l'avantage (${extra.costPlayer} min).`,
+        `Vous -${extra.costPlayer} | IA -${extra.costAi}`,
         blocked ? 'warning' : 'equilibrium'
       );
     }
@@ -93,16 +93,16 @@ export class LearningEngine {
         3,
         record,
         hitDominated
-          ? `Split ${record.splitIdx + 1}: Dominated R3 Old Tunnel`
+          ? `R3 Tunnel piégé (${extra.costPlayer} min)`
           : hitSurvivor
-            ? `Split ${record.splitIdx + 1}: Rational R2 Midtown Corridor`
-            : `Split ${record.splitIdx + 1}: R1 North Express`,
+            ? `✓ R2 Midtown — Meilleure voie`
+            : `R1 Express Nord (${extra.costPlayer} min)`,
         hitDominated
-          ? `R3 Old Tunnel (${extra.costPlayer}m) is strictly slower than R2 Midtown against every traffic wave.`
+          ? `Le Tunnel (R3) est toujours plus lent que Midtown (R2).`
           : hitSurvivor
-            ? `R2 Midtown Ave (${extra.costPlayer}m) survives IESDS elimination as the clear rational lane.`
-            : `R1 North Express (${extra.costPlayer}m) avoids R3, though R2 Midtown dominates once C3 drops out.`,
-        `You -${extra.costPlayer} | Wave -${extra.costAi}`,
+            ? `Corridor optimal conservé après élimination.`
+            : `Plus fluide que R3, mais Midtown (R2) reste meilleur.`,
+        `Vous -${extra.costPlayer} | Trafic -${extra.costAi}`,
         hitDominated ? 'warning' : hitSurvivor ? 'equilibrium' : 'info'
       );
     }
@@ -113,12 +113,12 @@ export class LearningEngine {
       4,
       record,
       balanced
-        ? `Split ${record.splitIdx + 1}: Balanced Ring Flow`
-        : `Split ${record.splitIdx + 1}: Selfish Expressway Jam`,
+        ? `✓ Rocade Équilibrée (B)`
+        : `⚠ Bouchon Autoroute (E)`,
       balanced
-        ? `Choosing Balanced Ring (B) eases city congestion (3-driver total ${total}m).`
-        : `Chasing Expressway (E) worsens collective gridlock (3-driver total ${total}m).`,
-      `City Total ${total}m`,
+        ? `Le trafic reste fluide (total ville : ${total} min).`
+        : `Tout le monde s'entasse ici (total ville : ${total} min).`,
+      `Ville ${total} min`,
       balanced ? 'equilibrium' : 'warning'
     );
   }
@@ -143,8 +143,8 @@ export class LearningEngine {
       col,
       cfg.routeLabels,
       cfg.aiLabels,
-      'You (Driver 1)',
-      'AI Traffic Pack (Driver 2)'
+      'Vous (Pilote 1)',
+      'Peloton IA (Pilote 2)'
     );
   }
 

@@ -25,20 +25,20 @@ export function AssessmentModal({
   const totalStars = IDS.reduce((acc, id) => acc + save.missions[id].stars, 0);
 
   let rank: 'S' | 'A' | 'B' | 'C' = 'C';
-  let verdict = 'Keep experimenting on the road to sharpen your strategic intuition.';
+  let verdict = 'Continuez à rouler pour affiner vos choix face au trafic.';
   if (completedCount === 4 && avgMastery >= 88) {
     rank = 'S';
-    verdict = 'Master City Strategist — you demonstrated strong command of Pure & Mixed Nash Equilibria, Strict Dominance (IESDS), and Pareto Efficiency directly through traffic decisions.';
+    verdict = 'As de la Route — Vous maîtrisez les équilibres de Nash, la dominance stricte et l’optimum de Pareto en pleine course.';
   } else if (completedCount >= 3 && avgMastery >= 70) {
     rank = 'A';
-    verdict = 'Strong Strategic Driver — you accurately distinguished individual best responses from collective Pareto outcomes across the city.';
+    verdict = 'Très bon pilote stratège — Vous savez lire les bifurcations et optimiser vos trajets.';
   } else if (completedCount >= 2) {
     rank = 'B';
-    verdict = 'Developing Strategist — replay remaining missions to test extreme strategies and explore the full Pareto frontier.';
+    verdict = 'En progression — Rejouez les missions pour tester de nouvelles voies et améliorer vos chronos.';
   }
 
   return (
-    <div className="fixed inset-0 z-30 flex items-center justify-center overflow-y-auto bg-black/65 p-4 backdrop-blur-xs">
+    <div className="fixed inset-0 z-30 flex items-start justify-center overflow-y-auto bg-black/65 p-4 py-6 backdrop-blur-xs sm:items-center">
       <div
         className="w-full max-w-2xl rounded-3xl border p-6 shadow-2xl"
         style={{
@@ -49,20 +49,20 @@ export function AssessmentModal({
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/10 pb-4">
           <div>
             <span className="font-mono text-xs font-bold uppercase tracking-widest text-[var(--accent-secondary)]">
-              Performance-Based Evaluation
+              Évaluation de Progression
             </span>
             <h2
               className="mt-1 font-mono text-2xl font-black"
               style={{ color: 'var(--accent-primary)' }}
             >
-              FINAL LEARNING ASSESSMENT
+              BILAN FINAL
             </h2>
           </div>
 
           <div className="flex items-center gap-3 rounded-2xl border border-white/15 bg-black/35 px-4 py-2">
             <div className="text-right">
               <div className="text-[10px] font-bold uppercase text-[var(--text-muted)]">
-                Rank / Mastery
+                Rang / Maîtrise
               </div>
               <div className="font-mono text-sm font-bold text-[var(--text-main)]">
                 {avgMastery}% ({totalStars}/12 ★)
@@ -82,7 +82,6 @@ export function AssessmentModal({
 
         <p className="mt-4 text-sm leading-relaxed text-[var(--text-main)]">{verdict}</p>
 
-        {/* Concept-by-Concept Gameplay Mastery Breakdown */}
         <div className="mt-4 grid gap-3 sm:grid-cols-2">
           {IDS.map((id) => {
             const m = MISSIONS[id];
@@ -99,7 +98,7 @@ export function AssessmentModal({
                       M{m.code} • {m.conceptTag}
                     </span>
                     <span className="font-mono text-xs font-bold text-[var(--accent-warn)]">
-                      {prog.completed ? `${prog.masteryMetric}%` : 'Pending'}
+                      {prog.completed ? `${prog.masteryMetric}%` : 'À faire'}
                     </span>
                   </div>
                   <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
@@ -118,7 +117,7 @@ export function AssessmentModal({
                   </div>
                   <p className="mt-2 text-[11px] leading-relaxed text-[var(--text-muted)]">
                     {prog.completed
-                      ? `Completed (${prog.attempts} ${prog.attempts === 1 ? 'run' : 'runs'}, ${prog.mistakes} ${prog.mistakes === 1 ? 'collision' : 'collisions'})${conceptEntry ? ` • ${conceptEntry.comprehensionReady ? '✓ Proof Verified' : `${conceptEntry.deviationsVerified} interactive checks`}` : ''}.`
+                      ? `${prog.attempts} ${prog.attempts === 1 ? 'course' : 'courses'} • ${prog.mistakes} ${prog.mistakes === 1 ? 'choc' : 'chocs'}${conceptEntry ? ` • ${conceptEntry.comprehensionReady ? '✓ Validé' : `${conceptEntry.deviationsVerified} tests`}` : ''}`
                       : m.subtitle}
                   </p>
                 </div>
@@ -128,7 +127,7 @@ export function AssessmentModal({
                   onClick={() => onPlayMission(id)}
                   className="mt-3 cursor-pointer self-start rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 font-mono text-[11px] font-bold text-[var(--text-main)] transition hover:bg-white/15"
                 >
-                  {prog.completed ? 'Replay Concept →' : 'Play Mission →'}
+                  {prog.completed ? 'Rejouer →' : 'Lancer →'}
                 </button>
               </div>
             );
@@ -137,7 +136,7 @@ export function AssessmentModal({
 
         <div className="mt-6 flex items-center justify-between gap-3">
           <div className="text-xs text-[var(--text-muted)]">
-            Evaluated directly from your routes, equilibrium tests, eliminations, and Pareto choices.
+            Basé sur vos trajectoires, chronos et analyses de fin de course.
           </div>
           <button
             type="button"
@@ -148,7 +147,7 @@ export function AssessmentModal({
               color: 'var(--btn-text)',
             }}
           >
-            BACK TO MISSIONS
+            RETOUR AUX MISSIONS
           </button>
         </div>
       </div>

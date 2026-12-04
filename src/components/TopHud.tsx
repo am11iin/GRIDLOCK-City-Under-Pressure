@@ -13,13 +13,7 @@ interface TopHudProps {
 
 export function TopHud({ mission, hud, situation, feedback, onOpenPause }: TopHudProps) {
   const rankOrdinal =
-    hud.rankPosition === 1
-      ? '1st'
-      : hud.rankPosition === 2
-        ? '2nd'
-        : hud.rankPosition === 3
-          ? '3rd'
-          : `${hud.rankPosition}th`;
+    hud.rankPosition === 1 ? '1er' : `${hud.rankPosition}e`;
 
   return (
     <header className="pointer-events-none fixed top-0 right-0 left-0 z-20 flex flex-col items-center gap-2 p-3">
@@ -55,7 +49,6 @@ export function TopHud({ mission, hud, situation, feedback, onOpenPause }: TopHu
               </span>
             </div>
           </div>
-          {/* Compact Finish Distance Bar */}
           <div className="hidden h-2 w-20 overflow-hidden rounded-full bg-white/10 sm:block">
             <div
               className="h-full transition-all duration-100"
@@ -86,12 +79,12 @@ export function TopHud({ mission, hud, situation, feedback, onOpenPause }: TopHu
           >
             <span>⏱ {hud.elapsedSec.toFixed(1)}s</span>
             <span className="text-[10px] font-semibold text-[var(--text-muted)]">
-              / {hud.targetTimeSec}s GOAL
+              / {hud.targetTimeSec}s OBJ.
             </span>
           </span>
           {hud.penaltyFlash ? (
             <span className="rounded bg-rose-500/30 px-1.5 py-0.5 text-[10px] font-black text-rose-300">
-              +0.5s HIT
+              +0.5s CHOC
             </span>
           ) : hud.penaltySec > 0 ? (
             <span className="text-[10px] font-bold text-rose-400">
@@ -112,7 +105,7 @@ export function TopHud({ mission, hud, situation, feedback, onOpenPause }: TopHu
             <>
               <span className="text-white/20">|</span>
               <span className="rounded bg-rose-500/25 px-1.5 py-0.5 text-[10px] font-black text-rose-400">
-                BRAKE
+                FREIN
               </span>
             </>
           )}
@@ -128,13 +121,13 @@ export function TopHud({ mission, hud, situation, feedback, onOpenPause }: TopHu
               color: 'var(--text-muted)',
             }}
           >
-            ◀ ▶ Steer • ▼ Brake
+            ◀ ▶ Tourner • ▼ Freiner
           </div>
 
           <button
             type="button"
             onClick={onOpenPause}
-            aria-label="Pause Game"
+            aria-label="Mettre le jeu en pause"
             className="cursor-pointer rounded-xl border px-3.5 py-1.5 font-mono text-xs font-black tracking-wider backdrop-blur-md transition hover:brightness-115"
             style={{
               backgroundColor: 'var(--bg-panel)',
@@ -147,7 +140,7 @@ export function TopHud({ mission, hud, situation, feedback, onOpenPause }: TopHu
         </div>
       </div>
 
-      {/* Non-blocking Integrated Learning Indicators & Race Alerts */}
+      {/* Non-blocking compact arcade banners & cues */}
       {hud.bannerText && (
         <div
           className="rounded-full border px-4 py-1 font-mono text-xs font-extrabold tracking-wide shadow-lg backdrop-blur-md"

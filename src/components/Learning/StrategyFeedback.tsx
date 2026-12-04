@@ -28,18 +28,18 @@ export function StrategyFeedback({ feedback }: StrategyFeedbackProps) {
 
   return (
     <div
-      className="pointer-events-none mx-auto w-full max-w-2xl rounded-xl border px-3.5 py-2 shadow-xl backdrop-blur-md transition-all duration-200"
+      className="pointer-events-none mx-auto w-full max-w-xl rounded-xl border px-3 py-1.5 shadow-xl backdrop-blur-md transition-all duration-150"
       style={{
         backgroundColor: 'rgba(7, 18, 30, 0.9)',
         borderColor: palette.border,
       }}
     >
-      <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px]">
-        <span className="font-black tracking-wide" style={{ color: palette.titleColor }}>
+      <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10px]">
+        <span className="font-black" style={{ color: palette.titleColor }}>
           {feedback.headline}
         </span>
         <span
-          className="rounded-md px-2 py-0.5 text-[10px] font-black"
+          className="rounded px-1.5 py-0.5 text-[9px] font-black"
           style={{
             backgroundColor: palette.badgeBg,
             color: palette.titleColor,
@@ -48,7 +48,7 @@ export function StrategyFeedback({ feedback }: StrategyFeedbackProps) {
           {feedback.payoffBadge}
         </span>
       </div>
-      <p className="mt-0.5 font-mono text-[10px] leading-snug text-[var(--text-main)]">
+      <p className="mt-0.5 font-mono text-[10px] text-[var(--text-main)]">
         {feedback.detail}
       </p>
     </div>
